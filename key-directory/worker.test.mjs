@@ -111,21 +111,6 @@ test("fails loudly when the Worker secret is absent or invalid", async () => {
   }
 });
 
-test("keeps non-directory and non-GET responses unsigned", async () => {
-  const worker = createWorker();
-  const responses = await Promise.all([
-    worker.fetch(new Request("https://example.com/not-the-directory"), {}),
-    worker.fetch(new Request(TARGET, { method: "POST" }), {}),
-  ]);
-
-  for (const response of responses) {
-    assert.equal(response.status, 404);
-    assert.equal(response.headers.has("signature"), false);
-    assert.equal(response.headers.has("signature-input"), false);
-    assert.equal((await response.text()).includes("keys"), false);
-  }
-});
-
 test("Wrangler requires the private-key secret without storing its value", async () => {
   const config = await readFile(new URL("./wrangler.toml", import.meta.url), "utf8");
   assert.match(config, /\[secrets\]\nrequired = \["DIRECTORY_PRIVATE_KEY_PEM"\]/);

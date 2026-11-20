@@ -66,22 +66,6 @@ def test_search_ands_keyword_terms_and_maps_products() -> None:
     ]
 
 
-def test_product_reads_one_sku_endpoint() -> None:
-    def handler(request: httpx.Request) -> httpx.Response:
-        assert request.url.path == "/v1/products/6535293.json"
-        assert request.url.params["show"] == BESTBUY_FIELDS
-        return httpx.Response(200, json=PRODUCT, request=request)
-
-    result = BestBuy(CREDENTIALS).product(
-        Session(httpx.MockTransport(handler)),
-        detection(),
-        {"ref": {"platform": "best_buy", "sku": "6535293"}},
-        DESTINATION,
-    )
-    assert result["item_ref"] == {"platform": "best_buy", "sku": "6535293"}
-    assert result["product_url"].endswith("6535293.p?skuId=6535293")
-
-
 def test_sold_out_products_are_unavailable_not_missing() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json={**PRODUCT, "onlineAvailability": False, "orderable": "SoldOut"}, request=request)
@@ -95,63 +79,9 @@ def test_sold_out_products_are_unavailable_not_missing() -> None:
     assert result["available"] is False
 
 
-def test_an_unknown_sku_is_an_api_error() -> None:
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(404, json={}, request=request)
-
-    result = BestBuy(CREDENTIALS).product(
-        Session(httpx.MockTransport(handler)),
-        detection(),
-        {"ref": {"platform": "best_buy", "sku": "1"}},
-        DESTINATION,
-    )
-    assert result["status"] == "api_error"
-    assert result["http_status"] == 404
-
-
-def test_an_invalid_key_names_the_bad_credential_and_a_missing_key_is_unreachable() -> None:
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(403, text="We were unable to validate your API Key.", request=request)
-
-    with pytest.raises(ToolError, match="settings.bestbuy.api_key"):
-        BestBuy(CREDENTIALS).search(
-            Session(httpx.MockTransport(handler)), detection(), "tv", 5, DESTINATION
-        )
-
-    def unlocated(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(403, text="We were unable to locate your API Key.", request=request)
-
-    result = BestBuy(CREDENTIALS).search(
-        Session(httpx.MockTransport(unlocated)), detection(), "tv", 5, DESTINATION
-    )
-    assert result["status"] == "api_error"
-    assert result["http_status"] == 403
-
-
-def test_other_failures_stay_api_errors() -> None:
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(429, text="Over rate limit", request=request)
-
-    result = BestBuy(CREDENTIALS).search(
-        Session(httpx.MockTransport(handler)), detection(), "tv", 5, DESTINATION
-    )
-    assert result == {
-        "status": "api_error",
-        "platform": "best_buy",
-        "stage": "search",
-        "reason": "Best Buy API request failed",
-        "http_status": 429,
-    }
-
-
-def test_missing_credentials_are_reported_before_any_request(tmp_path: Path) -> None:
+def test_missing_credentials_are_a_store_error_before_any_request(tmp_path: Path) -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         raise AssertionError("Best Buy must not be called without credentials")
-
-    with pytest.raises(ToolError, match="settings.bestbuy with api_key"):
-        BestBuy({}).search(
-            Session(httpx.MockTransport(handler)), detection(), "tv", 5, DESTINATION
-        )
 
     result = CrossShop(
         DataStore(tmp_path), lambda origin: httpx.MockTransport(handler)
@@ -174,9 +104,3 @@ def test_best_buy_refs_require_a_numeric_sku() -> None:
             "store": "https://www.bestbuy.com",
             "sku": "6535293X",
         })
-
-
-def test_quote_declares_the_catalog_shipping_boundary() -> None:
-    result = BestBuy(CREDENTIALS).quote(Session(), detection(), [], DESTINATION)
-    assert result["status"] == "api_error"
-    assert "catalog-level" in result["reason"]

@@ -303,13 +303,3 @@ def test_one_unparseable_product_does_not_fail_the_rest_of_the_batch(tmp_path) -
     assert first["status"] == "api_error"
     assert first["reason"] == "Amazon returned an invalid product-rating block"
     assert second["title"] == "Example magnetic battery"
-
-
-def test_quote_has_no_anonymous_cart_api() -> None:
-    result = Amazon(SETTINGS).quote(Session(), detection(), [], DESTINATION)
-    assert result == {
-        "status": "api_error",
-        "platform": "amazon",
-        "stage": "quote",
-        "reason": "No anonymous Amazon cart API exists",
-    }

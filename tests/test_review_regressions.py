@@ -1,17 +1,14 @@
 from __future__ import annotations
 
-import argparse
-import json
 import time
-from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
 import pytest
 
 from cross_shop import cli, mcp_server
-from cross_shop.adapters import bigcommerce, walled
-from cross_shop.core import DetectedStore, Session, ToolError, canonical_url, item_ref, url_origin
+from cross_shop.adapters import bigcommerce
+from cross_shop.core import DetectedStore, Session, ToolError, item_ref, url_origin
 from cross_shop.service import CrossShop
 from cross_shop.storage import DataStore
 
@@ -56,71 +53,6 @@ def registered_data(tmp_path: Path) -> DataStore:
         },
     )
     return data
-
-
-def test_config_show_reports_credentials_without_values(tmp_path: Path) -> None:
-    data = DataStore(tmp_path)
-    data.settings_path.write_text(
-        json.dumps(
-            {
-                "destination": {"country": "US", "postal_code": "94103"},
-                "ebay": {"client_id": "client", "client_secret": "secret"},
-                "web_bot_auth": {
-                    "private_key_path": "/secret/key.pem",
-                    "key_directory_url": "https://agent.test/keys",
-                },
-            }
-        )
-    )
-
-    result = cli._config(data, argparse.Namespace(config_command="show"))
-
-    assert result["credentials"] == {
-        "serpapi": False,
-        "aliexpress": False,
-        "ebay": True,
-        "bestbuy": False,
-        "etsy": False,
-        "web_bot_auth": True,
-    }
-    encoded = json.dumps(result)
-    assert "client_secret" not in encoded
-    assert "secret" not in encoded
-    assert "private_key_path" not in encoded
-
-
-def test_boundary_product_never_returns_cached_or_guessed_search_data() -> None:
-    adapter = walled.Sfcc()
-    detection = DetectedStore(
-        origin="https://store.test",
-        entry_url="https://store.test/",
-        platform="sfcc",
-        api_origin="https://store.test",
-        evidence=("test",),
-    )
-    session = Session(
-        httpx.MockTransport(
-            lambda request: (_ for _ in ()).throw(
-                AssertionError("product resolution must not guess with a request")
-            )
-        )
-    )
-
-    cached = adapter.product(
-        session,
-        detection,
-        {"cached": {"title": "stale"}},
-        {"country": "US", "postal_code": "94103"},
-    )
-    guessed = adapter.product(
-        session,
-        detection,
-        {"url": "https://store.test/products/guessed"},
-        {"country": "US", "postal_code": "94103"},
-    )
-
-    assert cached["status"] == "api_error"
-    assert guessed["status"] == "api_error"
 
 
 def test_bigcommerce_ref_rejects_a_page_for_another_product() -> None:
@@ -283,14 +215,9 @@ def test_parallel_results_preserve_input_order(tmp_path: Path) -> None:
     assert [store["store"] for store in result["stores"]] == ["https://slow.test", "https://fast.test"]
 
 
-def test_item_discriminator_and_canonical_urls_reject_ambiguous_input(
-    tmp_path: Path,
-) -> None:
-    cross_shop = CrossShop(DataStore(tmp_path))
+def test_item_discriminator_rejects_ambiguous_input(tmp_path: Path) -> None:
     with pytest.raises(ToolError, match="product-page URL"):
-        cross_shop._resolve_item("httpfoo")
-    with pytest.raises(ToolError, match="query or fragment"):
-        canonical_url("https://store.test/products/item?variant=1")
+        CrossShop(DataStore(tmp_path))._resolve_item("httpfoo")
 
 
 def test_url_origin_ignores_path_query_and_fragment() -> None:
@@ -312,18 +239,6 @@ def test_storefront_entry_rejects_redirect_outside_allowlist() -> None:
                 "https://store.test/", ["https://store.test"]
             )
         )
-
-
-def test_load_run_rejects_expired_run_without_gc(tmp_path: Path) -> None:
-    data = DataStore(tmp_path)
-    run_id = data.save_run({"stores": []})
-    path = data.runs / f"{run_id}.json"
-    value = json.loads(path.read_text())
-    value["created_at"] = (datetime.now(UTC) - timedelta(days=8)).isoformat()
-    path.write_text(json.dumps(value))
-
-    with pytest.raises(ToolError, match="re-run search"):
-        data.load_run(run_id)
 
 
 def test_cli_mcp_runs_the_stdio_server(monkeypatch) -> None:

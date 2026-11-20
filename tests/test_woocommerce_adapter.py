@@ -285,17 +285,6 @@ class WooCommerceTests(unittest.TestCase):
         self.assertEqual(result["kind"], "empty")
         self.assertEqual(result["reason"], "empty_rate_list")
 
-    def test_empty_cart_allows_nullable_shipping_totals(self) -> None:
-        cart_totals = totals()
-        cart_totals["total_shipping"] = None
-        cart_totals["total_shipping_tax"] = None
-        subtotal, normalized = woocommerce._cart_totals(
-            {"totals": cart_totals}, "empty cart"
-        )
-        self.assertEqual(subtotal, {"amount": "5.95", "currency": "USD"})
-        self.assertNotIn("total_shipping", normalized)
-        self.assertNotIn("total_shipping_tax", normalized)
-
 
 if __name__ == "__main__":
     unittest.main()

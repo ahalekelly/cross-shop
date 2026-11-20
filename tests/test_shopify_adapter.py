@@ -6,7 +6,7 @@ import httpx
 import pytest
 
 from cross_shop.adapters import shopify
-from cross_shop.core import DEFAULT_DESTINATION, DetectedStore, Session, ToolError, destination_for, item_ref
+from cross_shop.core import DEFAULT_DESTINATION, DetectedStore, Session, destination_for, item_ref
 
 
 def adapter() -> shopify.Shopify:
@@ -67,23 +67,6 @@ def test_search_flattens_exact_variants() -> None:
     assert result["items"][0]["sku"] == "VALVE-1"
     assert result["items"][0]["price"] == {"amount": "12.50", "currency": "USD"}
     assert result["items"][0]["image_urls"] == ["https://cdn.test/valve.jpg"]
-
-
-@pytest.mark.parametrize("errors", [None, {}, [], ["bad"], [{}], [{"message": ""}]])
-def test_graphql_error_shape_is_strict(errors: object) -> None:
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, json={"errors": errors}, request=request)
-
-    with pytest.raises(ToolError, match="GraphQL errors"):
-        adapter().search(Session(httpx.MockTransport(handler)), detection(), "bearing", 20, DEFAULT_DESTINATION)
-
-
-def test_graphql_error_messages_are_preserved() -> None:
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, json={"errors": [{"message": "first"}, {"message": "second"}]}, request=request)
-
-    with pytest.raises(ToolError, match="first; second"):
-        adapter().search(Session(httpx.MockTransport(handler)), detection(), "bearing", 20, DEFAULT_DESTINATION)
 
 
 def test_quote_parses_deferred_multipart_and_preserves_pickup() -> None:

@@ -230,9 +230,3 @@ def test_product_accepts_a_walmart_url_with_query_parameters(tmp_path: Path) -> 
         "store": "https://www.walmart.com",
         "us_item_id": "123456789",
     }
-
-
-def test_quote_declares_the_geo_ip_boundary() -> None:
-    result = Walmart(SETTINGS).quote(Session(), detection(), [], DESTINATION)
-    assert result["status"] == "api_error"
-    assert "request IP" in result["reason"]

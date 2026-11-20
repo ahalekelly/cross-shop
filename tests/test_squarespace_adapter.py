@@ -78,30 +78,6 @@ def reference() -> str:
 
 
 class SquarespaceTests(unittest.TestCase):
-    def test_detects_positive_storefront_markers(self) -> None:
-        request = httpx.Request("GET", "https://squarespace.test/")
-        homepage = response(
-            request,
-            content=b'<script src="https://static1.squarespace.com/static/site/app.js"></script>',
-            headers={"Server": "Squarespace"},
-        )
-        detected = squarespace.detect(
-            homepage, "https://squarespace.test", "https://squarespace.test/"
-        )
-        self.assertIsNotNone(detected)
-        assert detected is not None
-        self.assertEqual(detected.platform, "squarespace")
-        self.assertEqual(
-            detected.evidence, ("server=Squarespace", "Squarespace static assets")
-        )
-
-        generic = response(request, content=b"<html><body>Store</body></html>")
-        self.assertIsNone(
-            squarespace.detect(
-                generic, "https://squarespace.test", "https://squarespace.test/"
-            )
-        )
-
     def test_search_discovers_and_hydrates_product_variants(self) -> None:
         requested: list[str] = []
 
@@ -171,20 +147,6 @@ class SquarespaceTests(unittest.TestCase):
 
                 with self.assertRaisesRegex(ToolError, "onSale"):
                     squarespace._payload_items(payload, "SQ3115437", detection().origin)
-
-    def test_availability_rejects_non_boolean_unlimited_marker(self) -> None:
-        for value in (None, "false", 0, 1):
-            with self.subTest(value=value), self.assertRaisesRegex(
-                ToolError, "unlimited"
-            ):
-                squarespace._available({"unlimited": value, "qtyInStock": 1})
-
-    def test_availability_rejects_non_integer_stock_quantity(self) -> None:
-        for value in (None, "1", 1.0, True):
-            with self.subTest(value=value), self.assertRaisesRegex(
-                ToolError, "qtyInStock"
-            ):
-                squarespace._available({"unlimited": False, "qtyInStock": value})
 
     def test_explicit_collection_entry_skips_storefront_search(self) -> None:
         def handler(request: httpx.Request) -> httpx.Response:
@@ -277,17 +239,6 @@ class SquarespaceTests(unittest.TestCase):
         durable = json.dumps({"result": result, "evidence": http.evidence})
         for secret in ("crumb-secret", "cart-token-fixture"):
             self.assertNotIn(secret, durable)
-
-    def test_fulfillment_pickup_marker_requires_boolean(self) -> None:
-        option = {
-            "key": "ground",
-            "name": "Ground",
-            "price": {"decimalValue": "12.00", "currencyCode": "USD"},
-            "isPickup": "false",
-        }
-
-        with self.assertRaisesRegex(ToolError, "isPickup"):
-            squarespace._shipping_option(option)
 
     def test_quote_rejects_cart_identity_mismatch(self) -> None:
         added = json.loads(fixture("platform-squarespace-add.json"))

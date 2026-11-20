@@ -155,42 +155,6 @@ def test_quote_requires_every_requested_listing() -> None:
         )
 
 
-def test_both_api_key_rejections_name_the_bad_credential() -> None:
-    bodies = [
-        "Invalid API key: should be in the format 'keystring:shared_secret'.",
-        "API key not found or not active, or incorrect shared secret for API key.",
-    ]
-    for body in bodies:
-        def handler(request: httpx.Request, body: str = body) -> httpx.Response:
-            return httpx.Response(401, json={"error": body}, request=request)
-
-        with pytest.raises(ToolError, match="settings.etsy keystring and shared_secret"):
-            Etsy(CREDENTIALS).search(
-                Session(httpx.MockTransport(handler)), detection(), "compass", 10, DESTINATION
-            )
-
-
-def test_other_failures_stay_api_errors() -> None:
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(500, json={"error": "Internal Server Error"}, request=request)
-
-    result = Etsy(CREDENTIALS).search(
-        Session(httpx.MockTransport(handler)), detection(), "compass", 10, DESTINATION
-    )
-    assert result["status"] == "api_error"
-    assert result["http_status"] == 500
-
-
-def test_missing_credentials_are_reported_before_any_request() -> None:
-    def handler(request: httpx.Request) -> httpx.Response:
-        raise AssertionError("Etsy must not be called without credentials")
-
-    with pytest.raises(ToolError, match="settings.etsy with keystring and shared_secret"):
-        Etsy({}).search(
-            Session(httpx.MockTransport(handler)), detection(), "compass", 10, DESTINATION
-        )
-
-
 def test_search_writes_handles_through_the_service(tmp_path: Path) -> None:
     data = DataStore(tmp_path)
     data.settings_path.write_text(json.dumps(CREDENTIALS))

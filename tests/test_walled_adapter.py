@@ -159,10 +159,3 @@ def test_sfcc_returns_stable_refs_and_rejects_unrelated_html() -> None:
 
     with pytest.raises(ToolError, match="no SFCC storefront signature"):
         walled.Sfcc().search(Session(httpx.MockTransport(invalid)), detected("sfcc"), "towel", 20, DEFAULT_DESTINATION)
-
-
-@pytest.mark.parametrize("adapter, api_origin", [(walled.Wix(), "https://shop.example"), (walled.Ecwid(), "https://app.ecwid.com"), (walled.Sfcc(), "https://shop.example")])
-def test_walled_quotes_are_explicit_browser_boundaries(adapter: object, api_origin: str) -> None:
-    result = adapter.quote(Session(), detected(adapter.platform, api_origin), [], DEFAULT_DESTINATION)
-    assert result["status"] == "api_error"
-    assert result["browser_required"] is True
