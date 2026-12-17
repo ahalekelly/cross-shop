@@ -43,6 +43,7 @@ class Destination(TypedDict):
     description=(
         "Search 1–100 entries. store is any storefront's domain, or a marketplace: "
         f"{', '.join(service.searchable)}. shop.app covers every Shopify store; zoro.com returns Zoro's eBay listings at eBay prices. "
+        "shopping.google.com shows prices from stores that block this tool, such as Zoro, Grainger and Home Depot: put the store's name in the query, and read listing.seller; product on a result returns each store's price and direct link. "
         + (f"These have no API key here, so searching them fails: {', '.join(unsearchable)}. " if unsearchable else "")
         + "Results use r<run>.<s>.<i> item handles; append .<v> for a variant, then "
         "pass handles to product or quote."

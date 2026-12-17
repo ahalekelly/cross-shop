@@ -198,28 +198,35 @@ class AliExpress:
 
 
 class SerpApi:
-    def __init__(self, engine: Literal["amazon", "walmart"], settings: dict[str, Any]) -> None:
+    def __init__(self, engine: Literal["amazon", "walmart", "google_shopping"], settings: dict[str, Any]) -> None:
         self.engine = engine
         self.credentials = settings.get("serpapi")
 
-    def search(self, session: Session, query: str, limit: int) -> dict[str, Any]:
+    def fetch(self, session: Session, params: dict[str, str]) -> dict[str, Any]:
         if not isinstance(self.credentials, dict) or not isinstance(self.credentials.get("api_key"), str):
-            return api_error(self.engine, "search", "Configure settings.serpapi with api_key")
+            raise ToolError("Configure settings.serpapi with api_key")
         key = self.credentials["api_key"]
-        params = {"engine": self.engine, "api_key": key} | {
-            "amazon": {"k": query, "amazon_domain": "amazon.com", "language": "en_US"},
-            "walmart": {"query": query},
-        }[self.engine]
-        response = session.request("GET", SERPAPI_URL, params=params)
+        response = session.request("GET", SERPAPI_URL, params=params | {"api_key": key})
         payload = json_object(response, "SerpApi search")
         metadata = payload.get("search_metadata")
         # A search that finds nothing is a Success that still carries an "error" message.
         if response.status_code != 200 or not isinstance(metadata, dict) or metadata.get("status") != "Success":
             reason = str(payload.get("error", "SerpApi rejected the search")).replace(key, "[redacted]")
-            return api_error(self.engine, "search", reason, response.status_code)
-        raw = payload.get("organic_results", [])
+            raise ToolError(f"SerpApi HTTP {response.status_code}: {reason}")
+        return payload
+
+    def search(self, session: Session, query: str, limit: int) -> dict[str, Any]:
+        payload = self.fetch(session, {"engine": self.engine} | {
+            "amazon": {"k": query, "amazon_domain": "amazon.com", "language": "en_US"},
+            "walmart": {"query": query},
+            "google_shopping": {"q": query, "location": "United States", "gl": "us", "hl": "en"},
+        }[self.engine])
+        raw = payload.get("shopping_results" if self.engine == "google_shopping" else "organic_results", [])
         if not isinstance(raw, list):
             raise ToolError("SerpApi results must be an array")
+        if self.engine == "google_shopping":
+            # Google leaves the store and its offers off a few results, which then lead nowhere.
+            raw = [value for value in raw if {"source", "immersive_product_page_token"} <= set(value)]
         return {"kind": "search", "platform": self.engine, "items": [self._item(value) for value in raw[:limit]]}
 
     def _item(self, value: object) -> dict[str, Any]:
@@ -240,13 +247,26 @@ class SerpApi:
                 "item_ref": item_ref("walmart", {"us_item_id": us_item_id}),
                 "lead": True,
             }
-        asin = value.get("asin")
-        if not isinstance(asin, str):
-            raise ToolError("SerpApi Amazon result requires asin")
-        # "See options" cards (no featured offer) carry no extracted_price; they are still leads.
+        # Amazon "See options" cards (no featured offer) carry no extracted_price; they are still leads.
         price = value.get("extracted_price")
         if price is not None and (isinstance(price, bool) or not isinstance(price, (int, float)) or price < 0):
             raise ToolError("SerpApi extracted_price must be a nonnegative number")
+        if self.engine == "google_shopping":
+            listing = {
+                "seller": value["source"], "more_sellers": value.get("multiple_sources"),
+                "condition": value.get("second_hand_condition"), "delivery": value.get("delivery"),
+            }
+            return {
+                "title": value["title"],
+                **({"price": money(price, "USD")} if price is not None else {}),
+                "image_urls": images,
+                "item_ref": item_ref("google_shopping", {"product_id": value["product_id"], "page_token": value["immersive_product_page_token"]}),
+                "listing": {key: item for key, item in listing.items() if item},
+                "lead": True,
+            }
+        asin = value.get("asin")
+        if not isinstance(asin, str):
+            raise ToolError("SerpApi Amazon result requires asin")
         return {
             "title": value["title"],
             **({"price": money(price, "USD")} if price is not None else {}),
@@ -255,6 +275,44 @@ class SerpApi:
             "item_ref": item_ref("amazon", {"asin": amazon_asin(asin)}),
             "lead": True,
         }
+
+
+class GoogleShopping:
+    platform = "google_shopping"
+
+    def __init__(self, settings: dict[str, Any]) -> None:
+        self.serpapi = SerpApi("google_shopping", settings)
+
+    def search(self, session: Session, detection: DetectedStore, query: str, limit: int, destination: dict[str, str]) -> dict[str, Any]:
+        del detection, destination
+        return self.serpapi.search(session, query, limit)
+
+    def product(self, session: Session, detection: DetectedStore, item: dict[str, Any], destination: dict[str, str]) -> dict[str, Any]:
+        """Every store's offer for a search result, with its direct link."""
+        del detection, destination
+        reference = item.get("ref")
+        if not isinstance(reference, dict) or "page_token" not in reference:
+            raise ToolError("Google Shopping detail needs the handle of a search result")
+        payload = self.serpapi.fetch(session, {"engine": "google_immersive_product", "page_token": reference["page_token"], "more_stores": "true"})
+        if "product_results" not in payload:
+            raise ToolError(f"Google Shopping has no offers for this result: {payload.get('error')}")
+        product = payload["product_results"]
+        stores = [
+            {
+                "seller": store["name"], "price": store.get("extracted_price"), "shipping": store.get("shipping"),
+                "details": store.get("details_and_offers"), "url": store.get("link"),
+            }
+            for store in product.get("stores", [])
+        ]
+        return {
+            "title": product["title"],
+            "item_ref": item_ref("google_shopping", {"product_id": reference["product_id"]}),
+            "listing": {"stores": [{key: value for key, value in store.items() if value is not None} for store in stores]},
+        }
+
+    def quote(self, session: Session, detection: DetectedStore, lines: list[dict[str, Any]], destination: dict[str, str]) -> dict[str, Any]:
+        del session, detection, lines, destination
+        return api_error(self.platform, "quote", "Google Shopping sells nothing itself; quote the store's own product URL")
 
 
 class Amazon:

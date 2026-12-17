@@ -51,6 +51,39 @@ def test_serpapi_search_that_finds_nothing_is_empty() -> None:
     assert result["items"] == []
 
 
+def test_google_shopping_names_each_store_and_links_to_it(tmp_path: Path) -> None:
+    results = [
+        {"position": 1, "title": "Brass Ball Valve", "product_id": "11", "immersive_product_page_token": "token-11", "source": "Zoro", "multiple_sources": True, "price": "$56.39", "extracted_price": 56.39, "delivery": "Free delivery on $50+", "thumbnail": "https://images.test/a.jpg"},
+        {"position": 2, "title": "Storeless Valve", "product_id": "12", "multiple_sources": True, "price": "$10+", "extracted_price": 10},
+    ]
+    stores = [
+        {"name": "Zoro", "link": "https://www.zoro.com/valve/i/G1/", "title": "Valve", "price": "$56.39", "extracted_price": 56.39, "shipping": "Free", "details_and_offers": ["In stock online"]},
+        {"name": "Grainger Industrial Supply", "link": "https://www.grainger.com/product/1", "price": "$70.10", "extracted_price": 70.1},
+    ]
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        success = {"search_metadata": {"status": "Success"}}
+        if request.url.params["engine"] == "google_shopping":
+            assert request.url.params["q"] == "zoro brass ball valve"
+            return httpx.Response(200, json=success | {"shopping_results": results}, request=request)
+        assert request.url.params["page_token"] == "token-11"
+        return httpx.Response(200, json=success | {"product_results": {"title": "Brass Ball Valve", "stores": stores}}, request=request)
+
+    (tmp_path / "settings.json").write_text(json.dumps(SETTINGS))
+    cross_shop = CrossShop(DataStore(tmp_path), lambda origin: httpx.MockTransport(handler))
+    search = cross_shop.search([{"store": "shopping.google.com", "query": "zoro brass ball valve"}])
+    [item] = search["stores"][0]["items"]
+    assert (item["price"], item["listing"]) == (56.39, {"seller": "Zoro", "more_sellers": True, "delivery": "Free delivery on $50+"})
+
+    [product] = cross_shop.product([f"{search['run']}.1.1"])["products"]
+    assert product["listing"]["stores"] == [
+        {"seller": "Zoro", "price": 56.39, "shipping": "Free", "details": ["In stock online"], "url": "https://www.zoro.com/valve/i/G1/"},
+        {"seller": "Grainger Industrial Supply", "price": 70.1, "url": "https://www.grainger.com/product/1"},
+    ]
+    # The token is about 2,000 characters, so it must stay in the run cache.
+    assert "token-11" not in json.dumps([search, product])
+
+
 def test_aliexpress_maps_recorded_affiliate_product() -> None:
     product = json.loads((FIXTURES / "aggregator-aliexpress-malformed.json").read_text())["product"]
     payload = {"aliexpress_affiliate_product_query_response": {"resp_result": {"resp_code": 200, "result": {"products": {"product": [product]}}}}}
@@ -326,9 +359,7 @@ def test_serpapi_provider_error_redacts_api_key() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(401, json={"error": "Invalid key super-secret-key"}, request=request)
 
-    result = SerpApi("amazon", {"serpapi": {"api_key": "super-secret-key"}}).search(Session(httpx.MockTransport(handler)), "valve", 10)
-    assert result["status"] == "api_error"
-    assert "super-secret-key" not in result["reason"]
-    assert "[redacted]" in result["reason"]
+    with pytest.raises(ToolError, match=r"Invalid key \[redacted\]"):
+        SerpApi("amazon", {"serpapi": {"api_key": "super-secret-key"}}).search(Session(httpx.MockTransport(handler)), "valve", 10)
 
 

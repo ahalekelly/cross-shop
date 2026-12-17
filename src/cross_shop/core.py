@@ -15,7 +15,7 @@ import httpx
 
 Platform = Literal[
     "shopify", "woocommerce", "magento", "bigcommerce", "squarespace",
-    "wix", "ecwid", "sfcc", "aliexpress", "amazon",
+    "wix", "ecwid", "sfcc", "aliexpress", "amazon", "google_shopping",
     "ebay", "shopify_global", "walmart", "best_buy", "etsy",
 ]
 Operation = Literal["search", "product", "quote"]
@@ -320,7 +320,7 @@ REF_KEYS: dict[str, set[str]] = {
     "magento": {"sku"}, "bigcommerce": {"product_id", "product_url"},
     "squarespace": {"collection_url", "item_id", "sku"}, "wix": {"product_id"},
     "ecwid": {"product_id", "store_id"}, "sfcc": {"pid"}, "aliexpress": {"product_id"},
-    "amazon": {"asin"},
+    "amazon": {"asin"}, "google_shopping": {"product_id"},
     "ebay": {"item_id"}, "shopify_global": {"product_id"},
     "walmart": {"us_item_id"}, "best_buy": {"sku"}, "etsy": {"listing_id"},
 }
@@ -328,7 +328,7 @@ DECIMAL_REF_KEYS = {
     "aliexpress": "product_id", "walmart": "us_item_id",
     "best_buy": "sku", "etsy": "listing_id",
 }
-OPTIONAL_REF_KEYS: dict[str, set[str]] = {"shopify_global": {"variant_id"}}
+OPTIONAL_REF_KEYS: dict[str, set[str]] = {"shopify_global": {"variant_id"}, "google_shopping": {"page_token"}}
 
 
 def item_ref(platform: str, value: dict[str, Any]) -> dict[str, Any]:

@@ -11,7 +11,7 @@ import httpx
 
 from cross_shop.adapters import bigcommerce, magento, shopify, squarespace, walled, woocommerce
 from cross_shop.adapters.marketplaces import (
-    Amazon, AliExpress, BestBuy, Ebay, Etsy, ShopifyGlobal, Walmart,
+    Amazon, AliExpress, BestBuy, Ebay, Etsy, GoogleShopping, ShopifyGlobal, Walmart,
     marketplace_item_url,
 )
 from cross_shop.core import (
@@ -27,6 +27,7 @@ SCHEMA_VERSION = "cross-shop-1"
 # Host without "www." or "us." -> platform, and the settings.json block its search needs.
 MARKETPLACES = {
     "shop.app": ("shopify_global", None),
+    "shopping.google.com": ("google_shopping", "serpapi"),
     "amazon.com": ("amazon", "serpapi"),
     "ebay.com": ("ebay", "ebay"),
     "walmart.com": ("walmart", "serpapi"),
@@ -77,7 +78,7 @@ class CrossShop:
             "bigcommerce": bigcommerce.BigCommerce(),
             "squarespace": squarespace.Squarespace(),
             "wix": walled.Wix(), "ecwid": walled.Ecwid(), "sfcc": walled.Sfcc(),
-            "aliexpress": AliExpress(settings), "amazon": Amazon(settings), "ebay": Ebay(settings),
+            "aliexpress": AliExpress(settings), "amazon": Amazon(settings), "google_shopping": GoogleShopping(settings), "ebay": Ebay(settings),
             "shopify_global": ShopifyGlobal(), "walmart": Walmart(settings),
             "best_buy": BestBuy(settings), "etsy": Etsy(settings),
             "custom": BoundaryAdapter("custom"), "opencart": BoundaryAdapter("opencart"),

@@ -74,6 +74,7 @@ These origins, with or without `www.`, use marketplace adapters without live pla
 | --- | --- | --- |
 | `https://shop.app` | Shopify Global Catalog UCP MCP, identified by this repo's [`ucp-profile.json`](ucp-profile.json) | Detail preserves seller domains and handoff links; quote a merchant offer |
 | `https://www.aliexpress.com` | AliExpress Affiliate API | Affiliate search only; no quote |
+| `https://shopping.google.com` | SerpApi Google Shopping | Results name the store in `listing`; detail costs one more SerpApi search and lists up to 13 stores' prices, shipping, and direct links; quote the store itself |
 | `https://www.amazon.com` | SerpApi search and Amazon all-offers display detail | Exact ASIN detail; no anonymous cart API |
 | `https://www.ebay.com` | eBay Browse API | Results carry a `listing` block (condition, seller feedback, shipping, Best Offer, bids); detail adds returns, sold count, and item specifics, and expands multi-variation listings into variants; checkout APIs are restricted-tier |
 | `https://www.zoro.com` | eBay Browse API, limited to Zoro's eBay store | Part of Zoro's catalog, at its eBay prices; zoro.com itself blocks automated requests |
@@ -81,7 +82,7 @@ These origins, with or without `www.`, use marketplace adapters without live pla
 | `https://www.bestbuy.com` | Best Buy Products API | Exact SKU detail; shipping fields are catalog-level, so no quote |
 | `https://www.etsy.com` | Etsy Open API v3 | Exact listing detail; quotes are buyer prices for the destination country |
 
-Amazon, AliExpress, and Walmart search results are leads. Re-verify the exact listing, variant, stock, and delivered price. An Etsy listing with variations prices its cheapest offering, so its variant is named `Lowest-priced variation`.
+Google Shopping, Amazon, AliExpress, and Walmart search results are leads. Re-verify the exact listing, variant, stock, and delivered price. An Etsy listing with variations prices its cheapest offering, so its variant is named `Lowest-priced variation`.
 
 ## Data and settings
 
@@ -109,7 +110,7 @@ Destination precedence is `--destination`, then `settings.json`, then the built-
 
 ## Credentials
 
-- `settings.serpapi.api_key`: SerpApi Amazon and Walmart search.
+- `settings.serpapi.api_key`: SerpApi Google Shopping, Amazon, and Walmart search.
 - `settings.aliexpress.app_key` and `settings.aliexpress.app_secret`: AliExpress Affiliate Product Query.
 - `settings.ebay.client_id` and `settings.ebay.client_secret`: eBay Developers Program production Browse API keyset. eBay keeps a new production keyset disabled, and rejects its token requests as `invalid_client`, until you subscribe to marketplace account-deletion notifications or claim the exemption for apps that don't store eBay data.
 - `settings.bestbuy.api_key`: Best Buy Developer API key, issued only to company-domain email addresses. Its terms cap caching at 72 hours and forbid use on behalf of other retailers.
