@@ -11,7 +11,7 @@ from urllib.parse import parse_qsl
 import httpx
 import pytest
 
-from cross_shop.adapters.marketplaces import AliExpress, Ebay, SerpApi, ShopifyGlobal, google_store_filter
+from cross_shop.adapters.marketplaces import AliExpress, Ebay, SerpApi, ShopifyGlobal
 from cross_shop.core import DetectedStore, Session, ToolError
 from cross_shop.service import CrossShop
 from cross_shop.storage import DataStore
@@ -38,7 +38,7 @@ def test_serpapi_rejects_malformed_results(malformed: dict[str, object]) -> None
         return httpx.Response(200, json={"search_metadata": {"status": "Success"}, "organic_results": [malformed]}, request=request)
 
     with pytest.raises(ToolError):
-        SerpApi("amazon", SETTINGS).search(Session(httpx.MockTransport(handler)), {"k": "pliers"}, 20)
+        SerpApi("amazon", SETTINGS).search(Session(httpx.MockTransport(handler)), "pliers", 20)
 
 
 def test_serpapi_search_that_finds_nothing_is_empty() -> None:
@@ -47,7 +47,7 @@ def test_serpapi_search_that_finds_nothing_is_empty() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json=payload, request=request)
 
-    result = SerpApi("walmart", SETTINGS).search(Session(httpx.MockTransport(handler)), {"query": "pliers"}, 20)
+    result = SerpApi("walmart", SETTINGS).search(Session(httpx.MockTransport(handler)), "pliers", 20)
     assert result["items"] == []
 
 
@@ -82,28 +82,6 @@ def test_google_shopping_names_each_store_and_links_to_it(tmp_path: Path) -> Non
     ]
     # The token is about 2,000 characters, so it must stay in the run cache.
     assert "token-11" not in json.dumps([search, product])
-
-
-@pytest.mark.parametrize(("seller", "recorded"), [
-    ("Target", "CAEYAioGY29mZmVlMgoIAhIGVGFyZ2V0WLfLH2AC"),
-    ("BJ's Wholesale Club", "CAEYAioGY29mZmVlMhcIAhITQkoncyBXaG9sZXNhbGUgQ2x1Yli3yx9gAg"),
-])
-def test_google_store_filter_matches_tokens_google_issued(seller: str, recorded: str) -> None:
-    assert google_store_filter("coffee", seller) == recorded
-
-
-def test_stores_that_refuse_requests_search_google_shopping(tmp_path: Path) -> None:
-    requests: list[httpx.Request] = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        requests.append(request)
-        return httpx.Response(200, json={"search_metadata": {"status": "Success"}, "shopping_results": []}, request=request)
-
-    (tmp_path / "settings.json").write_text(json.dumps(SETTINGS))
-    result = CrossShop(DataStore(tmp_path), lambda origin: httpx.MockTransport(handler)).search([{"store": "https://www.grainger.com", "query": "ball valve"}])
-    assert result["stores"][0]["status"] == "ok"
-    assert requests[0].url.params["q"] == "Grainger Industrial Supply ball valve"
-    assert requests[0].url.params["shoprs"] == google_store_filter("ball valve", "Grainger Industrial Supply")
 
 
 def test_aliexpress_maps_recorded_affiliate_product() -> None:
@@ -154,7 +132,7 @@ def test_serpapi_amazon_maps_engine_and_results() -> None:
         return httpx.Response(200, json={"search_metadata": {"status": "Success"}, "organic_results": [{"asin": "B0CZP3CDSZ", "title": "Coffee", "link_clean": "https://www.amazon.com/dp/B0CZP3CDSZ/", "extracted_price": 12.5, "thumbnail": "https://images.test/a.jpg"}]}, request=request)
 
     session = Session(httpx.MockTransport(handler))
-    result = SerpApi("amazon", SETTINGS).search(session, {"k": "coffee"}, 20)
+    result = SerpApi("amazon", SETTINGS).search(session, "coffee", 20)
     assert result["items"][0]["item_ref"] == {"platform": "amazon", "asin": "B0CZP3CDSZ"}
 
 
@@ -165,7 +143,7 @@ def test_serpapi_keeps_results_without_a_featured_offer_price() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json={"search_metadata": {"status": "Success"}, "organic_results": [priced, see_options]}, request=request)
 
-    result = SerpApi("amazon", SETTINGS).search(Session(httpx.MockTransport(handler)), {"k": "dehumidifier"}, 20)
+    result = SerpApi("amazon", SETTINGS).search(Session(httpx.MockTransport(handler)), "dehumidifier", 20)
     assert [item["item_ref"]["asin"] for item in result["items"]] == ["B0GL7Q7173", "B09155CW3S"]
     assert result["items"][0]["price"] == {"amount": "209.99", "currency": "USD"}
     assert "price" not in result["items"][1]
@@ -193,6 +171,14 @@ def test_ebay_mints_one_token_and_encodes_contextual_location() -> None:
     assert requests[-1].headers["X-EBAY-C-ENDUSERCTX"] == "contextualLocation=country%3DUS%2Czip%3D94103"
     assert result["items"][0]["product_url"] == "https://www.ebay.com/itm/1"
     assert result["items"][0]["listing"] == {"condition": "Used", "shipping": 4.5, "seller": "shop (12, 99.5%)", "best_offer": True}
+
+
+def test_zoro_searches_its_ebay_store() -> None:
+    requests: list[httpx.Request] = []
+    handler = _ebay_handler({"search": httpx.Response(200, json={"itemSummaries": []})}, requests)
+    adapter = Ebay({"ebay": {"client_id": "client", "client_secret": "secret"}})
+    adapter.search(Session(httpx.MockTransport(handler)), detection("ebay", "https://www.zoro.com"), "valve", 20, DESTINATION)
+    assert requests[-1].url.params["filter"] == "sellers:{zorotools}"
 
 
 def test_ebay_refreshes_expired_token(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -374,6 +360,6 @@ def test_serpapi_provider_error_redacts_api_key() -> None:
         return httpx.Response(401, json={"error": "Invalid key super-secret-key"}, request=request)
 
     with pytest.raises(ToolError, match=r"Invalid key \[redacted\]"):
-        SerpApi("amazon", {"serpapi": {"api_key": "super-secret-key"}}).search(Session(httpx.MockTransport(handler)), {"k": "valve"}, 10)
+        SerpApi("amazon", {"serpapi": {"api_key": "super-secret-key"}}).search(Session(httpx.MockTransport(handler)), "valve", 10)
 
 

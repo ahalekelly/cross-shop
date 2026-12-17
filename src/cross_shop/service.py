@@ -11,7 +11,7 @@ import httpx
 
 from cross_shop.adapters import bigcommerce, magento, shopify, squarespace, walled, woocommerce
 from cross_shop.adapters.marketplaces import (
-    GOOGLE_SELLERS, Amazon, AliExpress, BestBuy, Ebay, Etsy, GoogleShopping, ShopifyGlobal, Walmart,
+    Amazon, AliExpress, BestBuy, Ebay, Etsy, GoogleShopping, ShopifyGlobal, Walmart,
     marketplace_item_url,
 )
 from cross_shop.core import (
@@ -34,7 +34,7 @@ MARKETPLACES = {
     "aliexpress.com": ("aliexpress", "aliexpress"),
     "bestbuy.com": ("best_buy", "bestbuy"),
     "etsy.com": ("etsy", "etsy"),
-    **{host: ("google_shopping", "serpapi") for host in GOOGLE_SELLERS},
+    "zoro.com": ("ebay", "ebay"),
 }
 ELSEWHERE = "Read its pages with a hosted fetcher that loads them live, such as Keenable; search https://shop.app (every Shopify store); or open it with a browser agent"
 STOREFRONT_PLATFORMS = (

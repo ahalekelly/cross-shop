@@ -38,11 +38,8 @@ from cross_shop.core import (
 ALIEXPRESS_URL = "https://api.taobao.com/router/rest"
 SERPAPI_URL = "https://serpapi.com/search.json"
 EBAY_API = "https://api.ebay.com"
-# Stores that refuse automated requests: host -> their name on Google Shopping.
-GOOGLE_SELLERS = {
-    "zoro.com": "Zoro", "grainger.com": "Grainger Industrial Supply",
-    "homedepot.com": "Home Depot", "supplyhouse.com": "SupplyHouse.com",
-}
+# Stores that block automated requests but sell on eBay: host -> eBay seller.
+EBAY_SELLERS = {"zoro.com": "zorotools"}
 EBAY_TOKEN = "https://api.ebay.com/identity/v1/oauth2/token"
 SHOPIFY_GLOBAL_MCP = "https://catalog.shopify.com/api/ucp/mcp"
 # UCP requires a profile served as JSON with Cache-Control: public; GitHub raw and Pages send neither.
@@ -218,8 +215,12 @@ class SerpApi:
             raise ToolError(f"SerpApi HTTP {response.status_code}: {reason}")
         return payload
 
-    def search(self, session: Session, params: dict[str, str], limit: int) -> dict[str, Any]:
-        payload = self.fetch(session, params | {"engine": self.engine})
+    def search(self, session: Session, query: str, limit: int) -> dict[str, Any]:
+        payload = self.fetch(session, {"engine": self.engine} | {
+            "amazon": {"k": query, "amazon_domain": "amazon.com", "language": "en_US"},
+            "walmart": {"query": query},
+            "google_shopping": {"q": query, "location": "United States", "gl": "us", "hl": "en"},
+        }[self.engine])
         raw = payload.get("shopping_results" if self.engine == "google_shopping" else "organic_results", [])
         if not isinstance(raw, list):
             raise ToolError("SerpApi results must be an array")
@@ -276,18 +277,6 @@ class SerpApi:
         }
 
 
-def google_store_filter(query: str, seller: str) -> str:
-    """The `shoprs` token Google Shopping's own "Stores" filter sends: a protobuf message holding the query and store name."""
-    def text(tag: int, value: bytes) -> bytes:
-        if len(value) > 127:
-            raise ToolError("Google Shopping store searches take queries up to 127 bytes")
-        return bytes([tag, len(value)]) + value
-
-    store = b"\x08\x02" + text(0x12, seller.encode())
-    message = b"\x08\x01\x18\x02" + text(0x2A, query.encode()) + text(0x32, store) + b"\x58\xb7\xcb\x1f\x60\x02"
-    return base64.urlsafe_b64encode(message).decode().rstrip("=")
-
-
 class GoogleShopping:
     platform = "google_shopping"
 
@@ -295,12 +284,8 @@ class GoogleShopping:
         self.serpapi = SerpApi("google_shopping", settings)
 
     def search(self, session: Session, detection: DetectedStore, query: str, limit: int, destination: dict[str, str]) -> dict[str, Any]:
-        del destination
-        params = {"q": query, "location": "United States", "gl": "us", "hl": "en"}
-        seller = GOOGLE_SELLERS.get(detection.origin.removeprefix("https://").removeprefix("www."))
-        if seller:
-            params |= {"q": f"{seller} {query}", "shoprs": google_store_filter(query, seller)}
-        return self.serpapi.search(session, params, limit)
+        del detection, destination
+        return self.serpapi.search(session, query, limit)
 
     def product(self, session: Session, detection: DetectedStore, item: dict[str, Any], destination: dict[str, str]) -> dict[str, Any]:
         """Every store's offer for a search result, with its direct link."""
@@ -338,7 +323,7 @@ class Amazon:
 
     def search(self, session: Session, detection: DetectedStore, query: str, limit: int, destination: dict[str, str]) -> dict[str, Any]:
         del detection, destination
-        return self.serpapi.search(session, {"k": query, "amazon_domain": "amazon.com", "language": "en_US"}, limit)
+        return self.serpapi.search(session, query, limit)
 
     def product(self, session: Session, detection: DetectedStore, item: dict[str, Any], destination: dict[str, str]) -> dict[str, Any]:
         del detection, destination
@@ -645,7 +630,7 @@ class Walmart:
 
     def search(self, session: Session, detection: DetectedStore, query: str, limit: int, destination: dict[str, str]) -> dict[str, Any]:
         del detection, destination
-        return self.serpapi.search(session, {"query": query}, limit)
+        return self.serpapi.search(session, query, limit)
 
     def product(self, session: Session, detection: DetectedStore, item: dict[str, Any], destination: dict[str, str]) -> dict[str, Any]:
         del detection, destination
@@ -1028,8 +1013,10 @@ class Ebay:
         return response, json_object(response, context)
 
     def search(self, session: Session, detection: DetectedStore, query: str, limit: int, destination: dict[str, str]) -> dict[str, Any]:
-        del detection
         params = {"q": query, "limit": str(limit)}
+        seller = EBAY_SELLERS.get(detection.origin.removeprefix("https://").removeprefix("www."))
+        if seller:
+            params["filter"] = f"sellers:{{{seller}}}"
         response, payload = self._get(session, destination, "/buy/browse/v1/item_summary/search", params, "eBay Browse search")
         if response.status_code != 200:
             return _ebay_failure("search", "eBay Browse search", response, payload)

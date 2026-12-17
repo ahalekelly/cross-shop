@@ -5,7 +5,6 @@ from typing import Any, NotRequired, TypedDict
 from mcp.server.fastmcp import FastMCP
 from pydantic import ConfigDict, with_config
 
-from cross_shop.adapters.marketplaces import GOOGLE_SELLERS
 from cross_shop.service import MARKETPLACES, CrossShop
 
 mcp = FastMCP("cross-shop")
@@ -43,9 +42,8 @@ class Destination(TypedDict):
 @mcp.tool(
     description=(
         "Search 1–100 entries. store is any storefront's domain, or a marketplace: "
-        f"{', '.join(service.searchable)}. shop.app covers every Shopify store. "
-        "shopping.google.com covers most US stores: listing.seller names each result's store, and product on a result returns up to 13 stores' prices, shipping and direct links. "
-        f"{', '.join(GOOGLE_SELLERS)} search Google Shopping for that one store. "
+        f"{', '.join(service.searchable)}. shop.app covers every Shopify store; zoro.com returns Zoro's eBay listings at eBay prices. "
+        "shopping.google.com covers most US stores, including Zoro, Grainger and Home Depot, which block other tools. listing.seller names each result's store, and product on a result returns every store's price, shipping and direct link. A store's name in the query is only a hint: a store missing from the results may still sell the item. "
         "In Google Shopping queries, put the brand or product type beside a part number (Taco 007-F5 pump, not 007-F5): a part number alone returns mostly unrelated products. "
         + (f"These have no API key here, so searching them fails: {', '.join(unsearchable)}. " if unsearchable else "")
         + "Results use r<run>.<s>.<i> item handles; append .<v> for a variant, then "
