@@ -62,6 +62,15 @@ def test_search_rejects_a_result_without_an_item_id() -> None:
         SerpApi("walmart", SETTINGS).search(Session(httpx.MockTransport(handler)), "drill", 5)
 
 
+def test_search_keeps_a_result_without_an_offer() -> None:
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"search_metadata": {"status": "Success"}, "organic_results": [{"title": "Drill", "us_item_id": "1"}]}, request=request)
+
+    item = SerpApi("walmart", SETTINGS).search(Session(httpx.MockTransport(handler)), "drill", 5)["items"][0]
+    assert "price" not in item
+
+
 def test_product_follows_the_item_redirect_and_parses_next_data() -> None:
     requests: list[httpx.Request] = []
 

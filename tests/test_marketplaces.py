@@ -140,6 +140,14 @@ def test_ebay_mints_one_token_and_encodes_contextual_location() -> None:
     assert result["items"][0]["listing"] == {"condition": "Used", "shipping": 4.5, "seller": "shop (12, 99.5%)", "best_offer": True}
 
 
+def test_zoro_searches_its_ebay_store() -> None:
+    requests: list[httpx.Request] = []
+    handler = _ebay_handler({"search": httpx.Response(200, json={"itemSummaries": []})}, requests)
+    adapter = Ebay({"ebay": {"client_id": "client", "client_secret": "secret"}})
+    adapter.search(Session(httpx.MockTransport(handler)), detection("ebay", "https://www.zoro.com"), "valve", 20, DESTINATION)
+    assert requests[-1].url.params["filter"] == "sellers:{zorotools}"
+
+
 def test_ebay_refreshes_expired_token(monkeypatch: pytest.MonkeyPatch) -> None:
     requests: list[httpx.Request] = []
     search = httpx.Response(200, json={"itemSummaries": []})

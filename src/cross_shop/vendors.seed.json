@@ -684,13 +684,5 @@
       "learned_cache"
     ],
     "platform": "unknown"
-  },
-  "https://zoro.com": {
-    "api_origin": "https://zoro.com",
-    "detected_at": "2026-07-31",
-    "evidence": [
-      "learned_cache"
-    ],
-    "platform": "custom"
   }
 }

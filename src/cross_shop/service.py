@@ -33,8 +33,9 @@ MARKETPLACES = {
     "aliexpress.com": ("aliexpress", "aliexpress"),
     "bestbuy.com": ("best_buy", "bestbuy"),
     "etsy.com": ("etsy", "etsy"),
+    "zoro.com": ("ebay", "ebay"),
 }
-ELSEWHERE = "Search https://shop.app (every Shopify store) or the web for its listings, or open it with a browser agent"
+ELSEWHERE = "Read its pages with a hosted fetcher that loads them live, such as Keenable; search https://shop.app (every Shopify store); or open it with a browser agent"
 STOREFRONT_PLATFORMS = (
     "shopify", "woocommerce", "magento", "bigcommerce", "squarespace",
     "wix", "ecwid", "sfcc",

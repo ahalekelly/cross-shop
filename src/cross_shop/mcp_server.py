@@ -42,7 +42,7 @@ class Destination(TypedDict):
 @mcp.tool(
     description=(
         "Search 1–100 entries. store is any storefront's domain, or a marketplace: "
-        f"{', '.join(service.searchable)}. shop.app covers every Shopify store. "
+        f"{', '.join(service.searchable)}. shop.app covers every Shopify store; zoro.com returns Zoro's eBay listings at eBay prices. "
         + (f"These have no API key here, so searching them fails: {', '.join(unsearchable)}. " if unsearchable else "")
         + "Results use r<run>.<s>.<i> item handles; append .<v> for a variant, then "
         "pass handles to product or quote."

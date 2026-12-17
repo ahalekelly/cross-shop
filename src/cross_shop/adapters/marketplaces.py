@@ -38,6 +38,8 @@ from cross_shop.core import (
 ALIEXPRESS_URL = "https://api.taobao.com/router/rest"
 SERPAPI_URL = "https://serpapi.com/search.json"
 EBAY_API = "https://api.ebay.com"
+# Stores that block automated requests but sell on eBay: host -> eBay seller.
+EBAY_SELLERS = {"zoro.com": "zorotools"}
 EBAY_TOKEN = "https://api.ebay.com/identity/v1/oauth2/token"
 SHOPIFY_GLOBAL_MCP = "https://catalog.shopify.com/api/ucp/mcp"
 # UCP requires a profile served as JSON with Cache-Control: public; GitHub raw and Pages send neither.
@@ -226,13 +228,13 @@ class SerpApi:
         thumbnail = value.get("thumbnail")
         images = [_https_url(thumbnail, "SerpApi thumbnail")] if thumbnail is not None else []
         if self.engine == "walmart":
-            offer = value.get("primary_offer")
             us_item_id = str(value.get("us_item_id", ""))
-            if not isinstance(offer, dict) or not us_item_id.isdecimal():
-                raise ToolError("SerpApi Walmart result requires us_item_id and primary_offer")
+            if not us_item_id.isdecimal():
+                raise ToolError("SerpApi Walmart result requires us_item_id")
+            offer = value.get("primary_offer")
             return {
                 "title": value["title"],
-                "price": money(offer.get("offer_price"), offer.get("currency")),
+                **({"price": money(offer.get("offer_price"), offer.get("currency"))} if offer else {}),
                 "product_url": f"{WALMART_ORIGIN}/ip/{us_item_id}",
                 "image_urls": images,
                 "item_ref": item_ref("walmart", {"us_item_id": us_item_id}),
@@ -953,8 +955,11 @@ class Ebay:
         return response, json_object(response, context)
 
     def search(self, session: Session, detection: DetectedStore, query: str, limit: int, destination: dict[str, str]) -> dict[str, Any]:
-        del detection
-        response, payload = self._get(session, destination, "/buy/browse/v1/item_summary/search", {"q": query, "limit": str(limit)}, "eBay Browse search")
+        params = {"q": query, "limit": str(limit)}
+        seller = EBAY_SELLERS.get(detection.origin.removeprefix("https://").removeprefix("www."))
+        if seller:
+            params["filter"] = f"sellers:{{{seller}}}"
+        response, payload = self._get(session, destination, "/buy/browse/v1/item_summary/search", params, "eBay Browse search")
         if response.status_code != 200:
             return _ebay_failure("search", "eBay Browse search", response, payload)
         values = payload.get("itemSummaries", [])
