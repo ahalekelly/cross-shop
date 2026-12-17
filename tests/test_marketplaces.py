@@ -27,43 +27,28 @@ def detection(platform: str, origin: str) -> DetectedStore:
     return DetectedStore(origin=origin, entry_url=origin + "/", platform=platform, api_origin=origin, evidence=("pseudo",))
 
 
-def test_serpapi_google_shopping_maps_recorded_result() -> None:
-    recorded = json.loads((FIXTURES / "aggregator-serpapi-malformed.json").read_text())["shopping_result"]
+@pytest.mark.parametrize("malformed", [
+    {"title": 42},
+    {"title": "Pliers", "link": "https://www.amazon.com/dp/B000000001"},
+    {"title": "Pliers", "asin": "B000000001", "link": "javascript:alert(1)"},
+    {"title": "Pliers", "asin": "B000000001", "link": "https://www.amazon.com/dp/B000000001", "extracted_price": "29.00"},
+])
+def test_serpapi_rejects_malformed_results(malformed: dict[str, object]) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"search_metadata": {"status": "Success"}, "organic_results": [malformed]}, request=request)
+
+    with pytest.raises(ToolError):
+        SerpApi("amazon", SETTINGS).search(Session(httpx.MockTransport(handler)), "pliers", 20)
+
+
+def test_serpapi_search_that_finds_nothing_is_empty() -> None:
+    payload = {"search_metadata": {"status": "Success"}, "error": "The product has not found."}
 
     def handler(request: httpx.Request) -> httpx.Response:
-        assert request.url.params["engine"] == "google_shopping"
-        return httpx.Response(200, json={"search_metadata": {"status": "Success"}, "shopping_results": [recorded]}, request=request)
+        return httpx.Response(200, json=payload, request=request)
 
-    result = SerpApi("google_shopping", SETTINGS).search(
-        Session(httpx.MockTransport(handler)),
-        detection("google_shopping", "https://shopping.google.com"),
-        "pliers",
-        20,
-        DESTINATION,
-    )
-    assert result["items"][0]["product_url"] == "https://retailer.example/product/1"
-    assert result["items"][0]["lead"] is True
-
-
-def test_serpapi_rejects_ambiguous_and_malformed_results() -> None:
-    fixture_data = json.loads((FIXTURES / "aggregator-serpapi-malformed.json").read_text())
-    payloads = [
-        {"search_metadata": {"status": "Success"}, "shopping_results": [], "inline_shopping_results": []},
-        {"search_metadata": {"status": "Success"}, "shopping_results": [fixture_data["malformed"]]},
-    ]
-
-    for payload in payloads:
-        def handler(request: httpx.Request, payload=payload) -> httpx.Response:
-            return httpx.Response(200, json=payload, request=request)
-
-        with pytest.raises(ToolError):
-            SerpApi("google_shopping", SETTINGS).search(
-                Session(httpx.MockTransport(handler)),
-                detection("google_shopping", "https://shopping.google.com"),
-                "pliers",
-                20,
-                DESTINATION,
-            )
+    result = SerpApi("walmart", SETTINGS).search(Session(httpx.MockTransport(handler)), "pliers", 20)
+    assert result["items"] == []
 
 
 def test_aliexpress_maps_recorded_affiliate_product() -> None:
@@ -114,7 +99,7 @@ def test_serpapi_amazon_maps_engine_and_results() -> None:
         return httpx.Response(200, json={"search_metadata": {"status": "Success"}, "organic_results": [{"asin": "B0CZP3CDSZ", "title": "Coffee", "link_clean": "https://www.amazon.com/dp/B0CZP3CDSZ/", "extracted_price": 12.5, "thumbnail": "https://images.test/a.jpg"}]}, request=request)
 
     session = Session(httpx.MockTransport(handler))
-    result = SerpApi("amazon", SETTINGS).search(session, detection("amazon", "https://www.amazon.com"), "coffee", 20, DESTINATION)
+    result = SerpApi("amazon", SETTINGS).search(session, "coffee", 20)
     assert result["items"][0]["item_ref"] == {"platform": "amazon", "asin": "B0CZP3CDSZ"}
 
 
@@ -125,7 +110,7 @@ def test_serpapi_keeps_results_without_a_featured_offer_price() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json={"search_metadata": {"status": "Success"}, "organic_results": [priced, see_options]}, request=request)
 
-    result = SerpApi("amazon", SETTINGS).search(Session(httpx.MockTransport(handler)), detection("amazon", "https://www.amazon.com"), "dehumidifier", 20, DESTINATION)
+    result = SerpApi("amazon", SETTINGS).search(Session(httpx.MockTransport(handler)), "dehumidifier", 20)
     assert [item["item_ref"]["asin"] for item in result["items"]] == ["B0GL7Q7173", "B09155CW3S"]
     assert result["items"][0]["price"] == {"amount": "209.99", "currency": "USD"}
     assert "price" not in result["items"][1]
@@ -333,13 +318,7 @@ def test_serpapi_provider_error_redacts_api_key() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(401, json={"error": "Invalid key super-secret-key"}, request=request)
 
-    result = SerpApi("google_shopping", {"serpapi": {"api_key": "super-secret-key"}}).search(
-        Session(httpx.MockTransport(handler)),
-        detection("google_shopping", "https://shopping.google.com"),
-        "valve",
-        10,
-        DESTINATION,
-    )
+    result = SerpApi("amazon", {"serpapi": {"api_key": "super-secret-key"}}).search(Session(httpx.MockTransport(handler)), "valve", 10)
     assert result["status"] == "api_error"
     assert "super-secret-key" not in result["reason"]
     assert "[redacted]" in result["reason"]

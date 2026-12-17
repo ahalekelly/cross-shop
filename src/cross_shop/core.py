@@ -9,13 +9,13 @@ from decimal import Decimal, InvalidOperation
 from html import unescape
 from html.parser import HTMLParser
 from typing import Any, Literal
-from urllib.parse import parse_qsl, quote, urlencode, urljoin, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
 
 import httpx
 
 Platform = Literal[
     "shopify", "woocommerce", "magento", "bigcommerce", "squarespace",
-    "wix", "ecwid", "sfcc", "aliexpress", "google_shopping", "amazon",
+    "wix", "ecwid", "sfcc", "aliexpress", "amazon",
     "ebay", "shopify_global", "walmart", "best_buy", "etsy",
 ]
 Operation = Literal["search", "product", "quote"]
@@ -320,7 +320,7 @@ REF_KEYS: dict[str, set[str]] = {
     "magento": {"sku"}, "bigcommerce": {"product_id", "product_url"},
     "squarespace": {"collection_url", "item_id", "sku"}, "wix": {"product_id"},
     "ecwid": {"product_id", "store_id"}, "sfcc": {"pid"}, "aliexpress": {"product_id"},
-    "google_shopping": {"product_id", "merchant_url"}, "amazon": {"asin"},
+    "amazon": {"asin"},
     "ebay": {"item_id"}, "shopify_global": {"product_id"},
     "walmart": {"us_item_id"}, "best_buy": {"sku"}, "etsy": {"listing_id"},
 }
@@ -447,7 +447,7 @@ def normalize_variant(value: dict[str, Any], platform: str, origin: str) -> dict
         name = " / ".join(str(item.get("label", item.get("value", ""))) for item in options if isinstance(item, dict)) or "Default"
     return {
         "title": title, "description": value.get("description", value.get("short_description", "")),
-        "url": _handoff_url(url) if url and platform in {"shopify_global", "sfcc", "google_shopping"} else canonical_url(url) if url else "",
+        "url": _handoff_url(url) if url and platform in {"shopify_global", "sfcc"} else canonical_url(url) if url else "",
         "available": value.get("available"),
         "name": name, "options": options, "ref": reference,
         "price": money_amount(raw_price), "max_price": money_amount(raw_max_price),
@@ -549,18 +549,21 @@ def api_error(platform: str, stage: str, reason: str, http_status: int | None = 
 def wall_system(response: httpx.Response) -> str | None:
     body = response.text[:200_000].casefold()
     headers = " ".join(f"{key}:{value}" for key, value in response.headers.items()).casefold()
+    refused = response.status_code in {403, 405, 429, 503}
+    # Markers only a challenge page carries, then ones stores' ordinary pages carry too, which mean a wall only on a
+    # refused request.
     markers = (
-        ("cloudflare", ("cf-ray", "cloudflare", "just a moment", "/cdn-cgi/challenge-platform")),
-        ("akamai", ("akamai", "reference #")),
-        ("datadome", ("datadome",)),
-        ("perimeterx", ("px-captcha", "_pxhd", "pxchk", "px-cloud.net")),
-        ("kasada", ("kasada", "x-kpsdk")),
-        ("imperva", ("incapsula", "visid_incap", "x-iinfo")),
-        ("aws_waf", ("awswaf",)),
-        ("captcha", ("captcha", "verify you are human")),
+        ("cloudflare", ("cf-mitigated",), ("cf-error-details", "just a moment", "/cdn-cgi/challenge-platform")),
+        ("akamai", (), ("akamai", "reference #")),
+        ("datadome", (), ("datadome",)),
+        ("perimeterx", ("px-captcha",), ("_pxhd", "pxchk", "px-cloud.net")),
+        ("kasada", (), ("kasada", "x-kpsdk")),
+        ("imperva", ("incapsula incident id",), ("incapsula", "visid_incap", "x-iinfo")),
+        ("aws_waf", ("x-amzn-waf-action",), ("awswaf",)),
+        ("captcha", (), ("captcha", "verify you are human")),
     )
-    for name, values in markers:
-        if any(value in body or value in headers for value in values):
+    for name, challenge, vendor in markers:
+        if any(value in body or value in headers for value in challenge + (vendor if refused else ())):
             return name
     return None
 

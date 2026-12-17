@@ -8,7 +8,7 @@ import json
 import re
 import time
 from decimal import Decimal
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import parse_qs, quote, urljoin, urlsplit
 from zoneinfo import ZoneInfo
 
@@ -67,7 +67,6 @@ ETSY_API = "https://openapi.etsy.com/v3/application"
 ETSY_ORIGIN = "https://www.etsy.com"
 ETSY_HOSTS = {"etsy.com", "www.etsy.com"}
 ETSY_URL_ID_PATTERN = re.compile(r"/listing/(\d+)(?:/.*)?")
-SERPAPI_ENGINES = {"google_shopping", "amazon", "walmart"}
 ZERO_DIGIT_CURRENCIES = {
     "BIF", "CLP", "DJF", "GNF", "ISK", "JPY", "KMF", "KRW",
     "PYG", "RWF", "UGX", "VND", "VUV", "XAF", "XOF", "XPF",
@@ -197,47 +196,29 @@ class AliExpress:
 
 
 class SerpApi:
-    def __init__(self, engine: str, settings: dict[str, Any]) -> None:
-        if engine not in SERPAPI_ENGINES:
-            raise ToolError(f"Unsupported SerpApi engine {engine!r}")
+    def __init__(self, engine: Literal["amazon", "walmart"], settings: dict[str, Any]) -> None:
         self.engine = engine
-        self.platform = engine
         self.credentials = settings.get("serpapi")
 
-    def search(self, session: Session, detection: DetectedStore, query: str, limit: int, destination: dict[str, str]) -> dict[str, Any]:
-        del detection, destination
+    def search(self, session: Session, query: str, limit: int) -> dict[str, Any]:
         if not isinstance(self.credentials, dict) or not isinstance(self.credentials.get("api_key"), str):
-            return api_error(self.platform, "search", "Configure settings.serpapi with api_key")
+            return api_error(self.engine, "search", "Configure settings.serpapi with api_key")
         key = self.credentials["api_key"]
         params = {"engine": self.engine, "api_key": key} | {
-            "google_shopping": {"q": query, "location": "San Francisco, California, United States", "gl": "us", "hl": "en", "direct_link": "true"},
             "amazon": {"k": query, "amazon_domain": "amazon.com", "language": "en_US"},
             "walmart": {"query": query},
         }[self.engine]
         response = session.request("GET", SERPAPI_URL, params=params)
         payload = json_object(response, "SerpApi search")
-        if response.status_code != 200 or "error" in payload:
-            provider_error = str(payload.get("error", "SerpApi rejected the search"))
-            reason = provider_error.replace(key, "[redacted]")
-            return api_error(self.platform, "search", reason, response.status_code)
         metadata = payload.get("search_metadata")
-        if not isinstance(metadata, dict) or metadata.get("status") != "Success":
-            raise ToolError("SerpApi search did not report Success")
-        if self.engine == "google_shopping":
-            layouts = [
-                payload[key]
-                for key in ("shopping_results", "inline_shopping_results")
-                if key in payload
-            ]
-            if len(layouts) > 1:
-                raise ToolError("SerpApi returned ambiguous shopping result layouts")
-            raw = layouts[0] if layouts else []
-        else:
-            raw = payload.get("organic_results", [])
+        # A search that finds nothing is a Success that still carries an "error" message.
+        if response.status_code != 200 or not isinstance(metadata, dict) or metadata.get("status") != "Success":
+            reason = str(payload.get("error", "SerpApi rejected the search")).replace(key, "[redacted]")
+            return api_error(self.engine, "search", reason, response.status_code)
+        raw = payload.get("organic_results", [])
         if not isinstance(raw, list):
             raise ToolError("SerpApi results must be an array")
-        items = [self._item(value) for value in raw[:limit]]
-        return {"kind": "search", "platform": self.platform, "items": items}
+        return {"kind": "search", "platform": self.engine, "items": [self._item(value) for value in raw[:limit]]}
 
     def _item(self, value: object) -> dict[str, Any]:
         if not isinstance(value, dict) or not isinstance(value.get("title"), str) or not value["title"]:
@@ -254,42 +235,24 @@ class SerpApi:
                 "price": money(offer.get("offer_price"), offer.get("currency")),
                 "product_url": f"{WALMART_ORIGIN}/ip/{us_item_id}",
                 "image_urls": images,
-                "item_ref": item_ref(self.platform, {"us_item_id": us_item_id}),
+                "item_ref": item_ref("walmart", {"us_item_id": us_item_id}),
                 "lead": True,
             }
-        url = _https_url(
-            value.get("direct_link") or value.get("link_clean") or value.get("link") or value.get("product_link"),
-            "SerpApi merchant URL",
-        )
-        # Amazon "See options" cards (no featured offer) carry no extracted_price; they are still leads.
+        asin = value.get("asin")
+        if not isinstance(asin, str):
+            raise ToolError("SerpApi Amazon result requires asin")
+        # "See options" cards (no featured offer) carry no extracted_price; they are still leads.
         price = value.get("extracted_price")
         if price is not None and (isinstance(price, bool) or not isinstance(price, (int, float)) or price < 0):
             raise ToolError("SerpApi extracted_price must be a nonnegative number")
-        if self.engine == "amazon":
-            asin = value.get("asin")
-            if not isinstance(asin, str):
-                raise ToolError("SerpApi Amazon result requires asin")
-            reference = item_ref(self.platform, {"asin": amazon_asin(asin)})
-        else:
-            product_id = str(value.get("product_id", value.get("position", "")))
-            if not product_id:
-                raise ToolError("SerpApi Shopping result requires product_id or position")
-            reference = item_ref(self.platform, {"product_id": product_id, "merchant_url": url})
         return {
             "title": value["title"],
             **({"price": money(price, "USD")} if price is not None else {}),
-            "product_url": url, "image_urls": images, "item_ref": reference, "lead": True,
+            "product_url": _https_url(value.get("link_clean") or value.get("link"), "SerpApi product URL"),
+            "image_urls": images,
+            "item_ref": item_ref("amazon", {"asin": amazon_asin(asin)}),
+            "lead": True,
         }
-
-    def product(self, session: Session, detection: DetectedStore, item: dict[str, Any], destination: dict[str, str]) -> dict[str, Any]:
-        del session, detection, destination
-        reason = "Google Shopping results are leads; open the merchant link" if self.engine == "google_shopping" else "No anonymous Amazon product API exists"
-        return {**api_error(self.platform, "product", reason), **({"merchant_url": item["url"]} if isinstance(item.get("url"), str) else {})}
-
-    def quote(self, session: Session, detection: DetectedStore, lines: list[dict[str, Any]], destination: dict[str, str]) -> dict[str, Any]:
-        del session, detection, lines, destination
-        reason = "Quote the merchant storefront from the Google Shopping lead" if self.engine == "google_shopping" else "No anonymous Amazon cart API exists"
-        return api_error(self.platform, "quote", reason)
 
 
 class Amazon:
@@ -299,7 +262,8 @@ class Amazon:
         self.serpapi = SerpApi("amazon", settings)
 
     def search(self, session: Session, detection: DetectedStore, query: str, limit: int, destination: dict[str, str]) -> dict[str, Any]:
-        return self.serpapi.search(session, detection, query, limit, destination)
+        del detection, destination
+        return self.serpapi.search(session, query, limit)
 
     def product(self, session: Session, detection: DetectedStore, item: dict[str, Any], destination: dict[str, str]) -> dict[str, Any]:
         del detection, destination
@@ -605,7 +569,8 @@ class Walmart:
         self.serpapi = SerpApi("walmart", settings)
 
     def search(self, session: Session, detection: DetectedStore, query: str, limit: int, destination: dict[str, str]) -> dict[str, Any]:
-        return self.serpapi.search(session, detection, query, limit, destination)
+        del detection, destination
+        return self.serpapi.search(session, query, limit)
 
     def product(self, session: Session, detection: DetectedStore, item: dict[str, Any], destination: dict[str, str]) -> dict[str, Any]:
         del detection, destination

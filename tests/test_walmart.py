@@ -59,9 +59,7 @@ def test_search_rejects_a_result_without_an_item_id() -> None:
         return httpx.Response(200, json={"search_metadata": {"status": "Success"}, "organic_results": [{"title": "Drill", "primary_offer": {"offer_price": 9.99, "currency": "USD"}}]}, request=request)
 
     with pytest.raises(ToolError, match="us_item_id"):
-        SerpApi("walmart", SETTINGS).search(
-            Session(httpx.MockTransport(handler)), detection(), "drill", 5, DESTINATION
-        )
+        SerpApi("walmart", SETTINGS).search(Session(httpx.MockTransport(handler)), "drill", 5)
 
 
 def test_product_follows_the_item_redirect_and_parses_next_data() -> None:

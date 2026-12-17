@@ -11,14 +11,14 @@ import httpx
 
 from cross_shop.adapters import bigcommerce, magento, shopify, squarespace, walled, woocommerce
 from cross_shop.adapters.marketplaces import (
-    Amazon, AliExpress, BestBuy, Ebay, Etsy, SerpApi, ShopifyGlobal, Walmart,
+    Amazon, AliExpress, BestBuy, Ebay, Etsy, ShopifyGlobal, Walmart,
     marketplace_item_url,
 )
 from cross_shop.core import (
     DetectedStore, MagentoDetectedStore, PositiveDetection, Session, StorefrontBotWall,
     StorefrontDetection, ToolError, UnknownStore, adapter_items, api_error, canonical_ref,
     canonical_url, description, money_amount, normalize_variant, public_detection,
-    url_origin, validate_ref, wall_system,
+    url_origin, validate_ref,
 )
 from cross_shop.storage import DataStore, HANDLE, validate_destination
 from cross_shop.web_bot_auth import build_signer
@@ -27,7 +27,6 @@ SCHEMA_VERSION = "cross-shop-1"
 # Host without "www." or "us." -> platform, and the settings.json block its search needs.
 MARKETPLACES = {
     "shop.app": ("shopify_global", None),
-    "shopping.google.com": ("google_shopping", "serpapi"),
     "amazon.com": ("amazon", "serpapi"),
     "ebay.com": ("ebay", "ebay"),
     "walmart.com": ("walmart", "serpapi"),
@@ -35,7 +34,7 @@ MARKETPLACES = {
     "bestbuy.com": ("best_buy", "bestbuy"),
     "etsy.com": ("etsy", "etsy"),
 }
-ELSEWHERE = "Search https://shop.app (every Shopify store) or https://shopping.google.com for its listings, or open it with a browser agent"
+ELSEWHERE = "Search https://shop.app (every Shopify store) or the web for its listings, or open it with a browser agent"
 STOREFRONT_PLATFORMS = (
     "shopify", "woocommerce", "magento", "bigcommerce", "squarespace",
     "wix", "ecwid", "sfcc",
@@ -77,8 +76,7 @@ class CrossShop:
             "bigcommerce": bigcommerce.BigCommerce(),
             "squarespace": squarespace.Squarespace(),
             "wix": walled.Wix(), "ecwid": walled.Ecwid(), "sfcc": walled.Sfcc(),
-            "aliexpress": AliExpress(settings), "google_shopping": SerpApi("google_shopping", settings),
-            "amazon": Amazon(settings), "ebay": Ebay(settings),
+            "aliexpress": AliExpress(settings), "amazon": Amazon(settings), "ebay": Ebay(settings),
             "shopify_global": ShopifyGlobal(), "walmart": Walmart(settings),
             "best_buy": BestBuy(settings), "etsy": Etsy(settings),
             "custom": BoundaryAdapter("custom"), "opencart": BoundaryAdapter("opencart"),
@@ -335,9 +333,6 @@ class CrossShop:
             return detection
         if walls:
             return walls[0]
-        system = wall_system(homepage)
-        if system:
-            return StorefrontBotWall(origin=detected_origin, entry_url=entry_url, evidence=(f"HTTP {homepage.status_code} {system} challenge",), system=system, status=homepage.status_code)
         return UnknownStore(origin=detected_origin, entry_url=entry_url, evidence=(f"No positive platform signal; homepage HTTP {homepage.status_code}",))
 
     def _search_store(self, origin: str, jobs: list[dict[str, str]], limit: int, redetect: bool, debug: bool) -> dict[str, Any]:

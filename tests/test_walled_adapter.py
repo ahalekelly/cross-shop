@@ -95,7 +95,7 @@ def test_conflicting_walled_signatures_fail_loudly() -> None:
 
 
 def test_challenge_beats_walled_platform_markers() -> None:
-    response = httpx.Response(403, headers={"server": "cloudflare", "cf-ray": "ray"}, content=fixture("platform-extra-wix-home.html"))
+    response = httpx.Response(403, headers={"cf-mitigated": "challenge"}, content=fixture("platform-extra-wix-home.html"))
     result = walled.detect(response, "https://shop.example", "https://shop.example/")
     assert isinstance(result, StorefrontBotWall)
 
