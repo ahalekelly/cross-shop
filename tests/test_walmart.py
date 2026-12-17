@@ -59,7 +59,7 @@ def test_search_rejects_a_result_without_an_item_id() -> None:
         return httpx.Response(200, json={"search_metadata": {"status": "Success"}, "organic_results": [{"title": "Drill", "primary_offer": {"offer_price": 9.99, "currency": "USD"}}]}, request=request)
 
     with pytest.raises(ToolError, match="us_item_id"):
-        SerpApi("walmart", SETTINGS).search(Session(httpx.MockTransport(handler)), "drill", 5)
+        SerpApi("walmart", SETTINGS).search(Session(httpx.MockTransport(handler)), {"query": "drill"}, 5)
 
 
 def test_search_keeps_a_result_without_an_offer() -> None:
@@ -67,7 +67,7 @@ def test_search_keeps_a_result_without_an_offer() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json={"search_metadata": {"status": "Success"}, "organic_results": [{"title": "Drill", "us_item_id": "1"}]}, request=request)
 
-    item = SerpApi("walmart", SETTINGS).search(Session(httpx.MockTransport(handler)), "drill", 5)["items"][0]
+    item = SerpApi("walmart", SETTINGS).search(Session(httpx.MockTransport(handler)), {"query": "drill"}, 5)["items"][0]
     assert "price" not in item
 
 

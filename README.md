@@ -77,7 +77,7 @@ These origins, with or without `www.`, use marketplace adapters without live pla
 | `https://shopping.google.com` | SerpApi Google Shopping | Results name the store in `listing`; detail costs one more SerpApi search and lists up to 13 stores' prices, shipping, and direct links; quote the store itself |
 | `https://www.amazon.com` | SerpApi search and Amazon all-offers display detail | Exact ASIN detail; no anonymous cart API |
 | `https://www.ebay.com` | eBay Browse API | Results carry a `listing` block (condition, seller feedback, shipping, Best Offer, bids); detail adds returns, sold count, and item specifics, and expands multi-variation listings into variants; checkout APIs are restricted-tier |
-| `https://www.zoro.com` | eBay Browse API, limited to Zoro's eBay store | Part of Zoro's catalog, at its eBay prices; zoro.com itself blocks automated requests |
+| `https://www.zoro.com`, `https://www.grainger.com`, `https://www.homedepot.com`, `https://www.supplyhouse.com` | SerpApi Google Shopping, filtered to that store | As for Google Shopping; the stores themselves block automated requests |
 | `https://www.walmart.com` | SerpApi Walmart search and anonymous item-page detail | Exact item detail; delivery location follows the request IP, so no quote |
 | `https://www.bestbuy.com` | Best Buy Products API | Exact SKU detail; shipping fields are catalog-level, so no quote |
 | `https://www.etsy.com` | Etsy Open API v3 | Exact listing detail; quotes are buyer prices for the destination country |
