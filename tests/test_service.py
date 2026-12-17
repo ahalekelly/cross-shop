@@ -9,7 +9,7 @@ import httpx
 import pytest
 
 from cross_shop.core import DetectedStore, ToolError, item_ref, normalize_variant, validate_ref
-from cross_shop.service import CrossShop
+from cross_shop.service import MARKETPLACES, CrossShop
 from cross_shop.storage import DataStore, DEFAULT_DESTINATION, validate_destination
 
 
@@ -113,6 +113,14 @@ def test_search_batches_queries_collapses_variants_and_is_token_lean(data: DataS
     assert "item_ref" not in encoded
     assert "image_urls" not in encoded
     assert "evidence" not in encoded
+
+
+@pytest.mark.parametrize("host", MARKETPLACES)
+def test_marketplace_matches_with_and_without_subdomain(data: DataStore, host: str) -> None:
+    stores = [host, f"www.{host}", f"https://us.{host}/"]
+    data.upsert_vendor(f"https://{host}", {"platform": "custom", "api_origin": f"https://{host}", "detected_at": "2026-08-01", "evidence": ["learned_cache"]})
+    cross_shop = tool(data, FakeAdapter())
+    assert {cross_shop._detect(None, store, False).platform for store in stores} == {MARKETPLACES[host][0]}
 
 
 def test_product_resolves_handle_and_emits_durable_refs(data: DataStore) -> None:

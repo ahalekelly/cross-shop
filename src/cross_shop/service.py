@@ -24,21 +24,18 @@ from cross_shop.storage import DataStore, HANDLE, validate_destination
 from cross_shop.web_bot_auth import build_signer
 
 SCHEMA_VERSION = "cross-shop-1"
-PSEUDO = {
-    "https://shop.app": "shopify_global",
-    "https://www.aliexpress.com": "aliexpress",
-    "https://shopping.google.com": "google_shopping",
-    "https://amazon.com": "amazon",
-    "https://us.amazon.com": "amazon",
-    "https://www.amazon.com": "amazon",
-    "https://www.ebay.com": "ebay",
-    "https://walmart.com": "walmart",
-    "https://www.walmart.com": "walmart",
-    "https://bestbuy.com": "best_buy",
-    "https://www.bestbuy.com": "best_buy",
-    "https://etsy.com": "etsy",
-    "https://www.etsy.com": "etsy",
+# Host without "www." or "us." -> platform, and the settings.json block its search needs.
+MARKETPLACES = {
+    "shop.app": ("shopify_global", None),
+    "shopping.google.com": ("google_shopping", "serpapi"),
+    "amazon.com": ("amazon", "serpapi"),
+    "ebay.com": ("ebay", "ebay"),
+    "walmart.com": ("walmart", "serpapi"),
+    "aliexpress.com": ("aliexpress", "aliexpress"),
+    "bestbuy.com": ("best_buy", "bestbuy"),
+    "etsy.com": ("etsy", "etsy"),
 }
+ELSEWHERE = "Search https://shop.app (every Shopify store) or https://shopping.google.com for its listings, or open it with a browser agent"
 STOREFRONT_PLATFORMS = (
     "shopify", "woocommerce", "magento", "bigcommerce", "squarespace",
     "wix", "ecwid", "sfcc",
@@ -52,7 +49,7 @@ class BoundaryAdapter:
 
     def search(self, session: Session, detection: PositiveDetection, query: str, limit: int, destination: dict[str, str]) -> dict[str, Any]:
         del session, detection, query, limit, destination
-        return api_error(self.platform, "search", f"{self.platform} has no supported public catalog adapter")
+        return api_error(self.platform, "search", f"{self.platform} has no supported public catalog adapter. {ELSEWHERE}")
 
     def product(self, session: Session, detection: PositiveDetection, item: dict[str, Any], destination: dict[str, str]) -> dict[str, Any]:
         del session, detection, item, destination
@@ -89,6 +86,7 @@ class CrossShop:
         }
         self.adapters = defaults | (adapters or {})
         self.web_bot_auth = settings.get("web_bot_auth")
+        self.searchable = [host for host, (_, key) in MARKETPLACES.items() if key is None or key in settings]
 
     def search(self, entries: object, *, limit: int = 20, description_chars: int = 300, redetect: bool = False, debug: bool = False) -> dict[str, Any]:
         jobs = _search_entries(entries)
@@ -294,9 +292,9 @@ class CrossShop:
 
     def _detect(self, session: Session, store: str, redetect: bool) -> StorefrontDetection:
         origin = url_origin(store)
-        pseudo = PSEUDO.get(origin)
-        if pseudo:
-            return DetectedStore(origin=origin, entry_url=origin + "/", platform=pseudo, api_origin=origin, evidence=("built-in marketplace",))
+        marketplace = MARKETPLACES.get(re.sub(r"^https://((www|us)\.)?", "", origin))
+        if marketplace:
+            return DetectedStore(origin=origin, entry_url=origin + "/", platform=marketplace[0], api_origin=origin, evidence=("built-in marketplace",))
         registered = self.data.vendor(origin)
         if registered is not None and not redetect:
             return _registry_detection(origin, registered)
@@ -348,7 +346,7 @@ class CrossShop:
             detection = self._detect(session, jobs[0]["store"], redetect)
             base: dict[str, Any] = {"store": detection.origin, "input": _search_input(jobs), "detection": public_detection(detection, debug)}
             if not isinstance(detection, (DetectedStore, MagentoDetectedStore)):
-                return {**base, **api_error("unknown", "detect", detection.kind), **({"evidence": session.evidence} if debug else {})}
+                return {**base, **_undetected(detection), **({"evidence": session.evidence} if debug else {})}
             adapter = self.adapters[detection.platform]
             products: dict[str, dict[str, Any]] = {}
             for job in jobs:
@@ -397,7 +395,7 @@ class CrossShop:
             detection = self._detect(session, origin, redetect)
             if not isinstance(detection, (DetectedStore, MagentoDetectedStore)):
                 error = {
-                    **api_error("unknown", "detect", detection.kind),
+                    **_undetected(detection),
                     "detection": public_detection(detection, debug),
                     **({"evidence": session.evidence} if debug else {}),
                 }
@@ -514,7 +512,7 @@ class CrossShop:
             **({"evidence": session.evidence} if debug else {}),
         }
         if not isinstance(detection, (DetectedStore, MagentoDetectedStore)):
-            return {**base, **api_error("unknown", "detect", detection.kind)}
+            return {**base, **_undetected(detection)}
         adapter = self.adapters[detection.platform]
         try:
             lines = []
@@ -783,6 +781,11 @@ def _omit(value: dict[str, Any]) -> dict[str, Any]:
 
 def _search_input(jobs: list[dict[str, str]]) -> dict[str, Any]:
     return {"store": jobs[0]["store"], **({"query": jobs[0]["query"]} if len(jobs) == 1 else {"queries": [job["query"] for job in jobs]})}
+
+
+def _undetected(detection: UnknownStore | StorefrontBotWall) -> dict[str, Any]:
+    reason = f"{detection.system} blocks automated requests to this store" if isinstance(detection, StorefrontBotWall) else "No supported store platform found"
+    return api_error("unknown", "detect", f"{reason}. {ELSEWHERE}")
 
 
 def _search_entries(value: object) -> list[dict[str, str]]:

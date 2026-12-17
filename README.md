@@ -68,7 +68,7 @@ Store workers run concurrently, up to five at a time. Operations for one store r
 
 Storefront adapters cover Shopify, WooCommerce, Magento GraphQL/HTML/guest REST, BigCommerce Stencil/Storefront REST, Squarespace, Wix, Ecwid, and Salesforce Commerce Cloud boundaries. Wix, Ecwid, and customized SFCC or OpenCart checkout remain explicit browser boundaries.
 
-These origins use marketplace adapters without live platform detection:
+These origins, with or without `www.`, use marketplace adapters without live platform detection:
 
 | Origin | Backend | Detail and quote boundary |
 | --- | --- | --- |
@@ -115,7 +115,7 @@ Destination precedence is `--destination`, then `settings.json`, then the built-
 - `settings.bestbuy.api_key`: Best Buy Developer API key, issued only to company-domain email addresses. Its terms cap caching at 72 hours and forbid use on behalf of other retailers.
 - `settings.etsy.keystring` and `settings.etsy.shared_secret`: Etsy Open API v3 app credentials from the approval-gated registration at etsy.com/developers/register.
 
-Missing marketplace credentials produce a structured setup error only when that marketplace is requested.
+The MCP `search` description lists the marketplaces that lack credentials so agents skip them. Requesting one returns a structured setup error. Restart the server after changing credentials.
 
 ## Web Bot Auth
 

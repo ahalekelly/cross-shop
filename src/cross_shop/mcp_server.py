@@ -1,34 +1,60 @@
 from __future__ import annotations
 
-from functools import cache
-from typing import Any
+from typing import Any, NotRequired, TypedDict
 
 from mcp.server.fastmcp import FastMCP
+from pydantic import ConfigDict, with_config
 
-from cross_shop.service import CrossShop
+from cross_shop.service import MARKETPLACES, CrossShop
 
 mcp = FastMCP("cross-shop")
+service = CrossShop()
+unsearchable = [host for host in MARKETPLACES if host not in service.searchable]
 
 
-@cache
-def _service() -> CrossShop:
-    return CrossShop()
+@with_config(ConfigDict(extra="forbid"))
+class SearchEntry(TypedDict):
+    store: str
+    query: str
+
+
+@with_config(ConfigDict(extra="forbid"))
+class QuoteLine(TypedDict):
+    item: str | dict[str, Any]
+    quantity: int
+
+
+@with_config(ConfigDict(extra="forbid"))
+class StoreQuote(TypedDict):
+    store: str
+    lines: list[QuoteLine]
+
+
+@with_config(ConfigDict(extra="forbid"))
+class Destination(TypedDict):
+    country: str
+    postal_code: str
+    region: NotRequired[str]
+    city: NotRequired[str]
+    address1: NotRequired[str]
 
 
 @mcp.tool(
     description=(
-        "Search 1–100 {store, query} entries; store is a storefront domain or HTTPS "
-        "URL such as https://www.walmart.com. Results use r<run>.<s>.<i> item "
-        "handles; append .<v> for a variant, then pass handles to product or quote."
+        "Search 1–100 entries. store is any storefront's domain, or a marketplace: "
+        f"{', '.join(service.searchable)}. shop.app covers every Shopify store. "
+        + (f"These have no API key here, so searching them fails: {', '.join(unsearchable)}. " if unsearchable else "")
+        + "Results use r<run>.<s>.<i> item handles; append .<v> for a variant, then "
+        "pass handles to product or quote."
     )
 )
 def search(
-    entries: list[dict[str, str]],
+    entries: list[SearchEntry],
     limit: int = 20,
     description_chars: int = 300,
     redetect: bool = False,
 ) -> dict[str, Any]:
-    return _service().search(
+    return service.search(
         entries,
         limit=limit,
         description_chars=description_chars,
@@ -47,7 +73,7 @@ def product(
     description_chars: int = 2000,
     redetect: bool = False,
 ) -> dict[str, Any]:
-    return _service().product(
+    return service.product(
         inputs,
         description_chars=description_chars,
         redetect=redetect,
@@ -56,16 +82,17 @@ def product(
 
 @mcp.tool(
     description=(
-        "Quote 1–20 stores with 1–20 lines each. Each item accepts a URL, ref, or "
-        "r<run>.<s>.<i>[.<v>] handle; use .<v> for multi-variant products."
+        "Quote shipping from 1–20 stores with 1–20 lines each. item is a URL, ref, or "
+        "r<run>.<s>.<i>[.<v>] handle; use .<v> for multi-variant products. destination "
+        "defaults to the saved address; country is a two-letter code, region a state."
     )
 )
 def quote(
-    quotes: list[dict[str, Any]],
-    destination: dict[str, str] | None = None,
+    quotes: list[StoreQuote],
+    destination: Destination | None = None,
     redetect: bool = False,
 ) -> dict[str, Any]:
-    return _service().quote(
+    return service.quote(
         quotes,
         destination=destination,
         redetect=redetect,
@@ -79,4 +106,4 @@ def quote(
     )
 )
 def images(handle: str, selection: str | None = None) -> list[str]:
-    return _service().images_for(handle, selection)
+    return service.images_for(handle, selection)

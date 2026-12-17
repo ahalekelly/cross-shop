@@ -56,14 +56,6 @@
     ],
     "platform": "custom"
   },
-  "https://amazon.com": {
-    "api_origin": "https://amazon.com",
-    "detected_at": "2026-07-31",
-    "evidence": [
-      "learned_cache"
-    ],
-    "platform": "custom"
-  },
   "https://archive07.com": {
     "api_origin": "https://archive07.com",
     "detected_at": "2026-07-31",
@@ -213,14 +205,6 @@
     ],
     "platform": "magento",
     "search_source": "graphql"
-  },
-  "https://ebay.com": {
-    "api_origin": "https://ebay.com",
-    "detected_at": "2026-07-31",
-    "evidence": [
-      "learned_cache"
-    ],
-    "platform": "custom"
   },
   "https://f-o-a.com": {
     "api_origin": "https://f-o-a.com",
