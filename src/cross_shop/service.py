@@ -678,7 +678,8 @@ def _new_product(variant: dict[str, Any]) -> dict[str, Any]:
 def _append_variant(product: dict[str, Any], variant: dict[str, Any]) -> None:
     if canonical_ref(variant["ref"]) not in {canonical_ref(value["ref"]) for value in product["variants"]}:
         product["variants"].append(variant)
-    product["available"] = bool(product.get("available")) or bool(variant.get("available"))
+    states = (product["available"], variant["available"])
+    product["available"] = True if True in states else None if None in states else False
     product["image_urls"] = list(dict.fromkeys(product["image_urls"] + variant["image_urls"]))
     if "merchant_stores" in variant:
         product["merchant_stores"] = list(
