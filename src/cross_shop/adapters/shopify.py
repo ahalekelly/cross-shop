@@ -5,7 +5,7 @@ import re
 from email import policy
 from email.parser import BytesParser
 from typing import Any
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import unquote, urljoin, urlsplit
 
 import httpx
 from cross_shop.core import (
@@ -21,7 +21,6 @@ from cross_shop.core import (
     gated,
     item_ref,
     json_object,
-    minor_money,
     money,
     parse_item_ref,
     quote_outcome,
@@ -51,26 +50,30 @@ query ProductSearch($query: String!) {
   }
 }
 """
-PRODUCT_DETAIL_QUERY = """
-query ProductDetail($id: ID!) {
-  node(id: $id) {
-    ... on ProductVariant {
-      product {
-        title handle description
-        images(first: 10) { nodes { url } }
-        variants(first: 50) {
-          nodes {
-            id title sku barcode availableForSale weight weightUnit
-            selectedOptions { name value }
-            price { amount currencyCode }
-            compareAtPrice { amount currencyCode }
-          }
-        }
-      }
+PRODUCT_DETAIL_FRAGMENT = """
+fragment Detail on Product {
+  title handle description
+  images(first: 10) { nodes { url } }
+  variants(first: 50) {
+    nodes {
+      id title sku barcode availableForSale weight weightUnit
+      selectedOptions { name value }
+      price { amount currencyCode }
+      compareAtPrice { amount currencyCode }
     }
   }
 }
 """
+PRODUCT_BY_VARIANT_QUERY = """
+query ProductByVariant($id: ID!) {
+  node(id: $id) { ... on ProductVariant { product { ...Detail } } }
+}
+""" + PRODUCT_DETAIL_FRAGMENT
+PRODUCT_BY_HANDLE_QUERY = """
+query ProductByHandle($handle: String!) {
+  product(handle: $handle) { ...Detail }
+}
+""" + PRODUCT_DETAIL_FRAGMENT
 CART_CREATE_MUTATION = """
 mutation CartCreate($input: CartInput!) {
   cartCreate(input: $input) {
@@ -177,7 +180,7 @@ class Shopify:
             raise ToolError("Shopify product search response has no product nodes")
 
         items: list[dict[str, Any]] = []
-        for product in products["nodes"]:
+        for product in products["nodes"][:limit]:
             if not isinstance(product, dict):
                 raise ToolError("Shopify product node must be an object")
             variants = product.get("variants")
@@ -187,7 +190,7 @@ class Shopify:
                 raise ToolError("Shopify product has no variant nodes")
             for variant in variants["nodes"]:
                 items.append(_product_item(detection, product, variant))
-        return search_result(ShopifySearch(), query, items[:limit])
+        return search_result(ShopifySearch(), query, items)
 
     def product(self, http: Session, detection: DetectedStore, item: dict[str, Any], destination: dict[str, str]) -> dict[str, Any]:
         del destination
@@ -280,22 +283,7 @@ class Shopify:
         variant_id = selected.get("variant_id")
         if not isinstance(variant_id, str):
             raise ToolError("Shopify ref has no variant ID")
-        response = _graphql(http, detection, PRODUCT_DETAIL_QUERY, {"id": variant_id})
-        terminal = _terminal_response("product", response)
-        if terminal is not None:
-            return terminal
-        data = _graphql_data(json_object(response, "Shopify product detail"), "Shopify product detail")
-        node = data.get("node")
-        product = node.get("product") if isinstance(node, dict) else None
-        variants = product.get("variants") if isinstance(product, dict) else None
-        nodes = variants.get("nodes") if isinstance(variants, dict) else None
-        if not isinstance(product, dict) or not isinstance(nodes, list):
-            raise ToolError("Shopify ref no longer resolves to a product variant")
-        return search_result(
-            ShopifySearch(),
-            variant_id,
-            [_product_item(detection, product, value) for value in nodes],
-        )
+        return _product_detail(http, detection, PRODUCT_BY_VARIANT_QUERY, {"id": variant_id})
 
     def _url_detail(
         self, http: Session, detection: DetectedStore, product_url: str
@@ -306,86 +294,28 @@ class Shopify:
             return api_error(
                 self.platform, "product", "Shopify product URL must be /products/<handle>"
             )
-        handle = match.group(1)
-        response = http.request("GET", f"{detection.origin}/products/{handle}.js")
-        terminal = _terminal_response("product", response)
-        if terminal is not None:
-            return terminal
-        payload = json_object(response, "Shopify Ajax product detail")
-        if payload.get("handle") != handle:
-            return api_error(
-                self.platform, "product", "Shopify product endpoint returned another handle"
-            )
-        currency = payload.get("currency")
-        if currency is None:
-            cart = http.request("GET", detection.origin + "/cart.js")
-            terminal = _terminal_response("product", cart)
-            if terminal is not None:
-                return terminal
-            currency = json_object(cart, "Shopify Ajax cart").get("currency")
-        if not isinstance(currency, str) or not currency:
-            raise ToolError("Shopify Ajax product detail omitted storefront currency")
-        title = payload.get("title")
-        variants = payload.get("variants")
-        images = payload.get("images", [])
-        options = payload.get("options", [])
-        if (
-            not isinstance(title, str)
-            or not isinstance(variants, list)
-            or not isinstance(images, list)
-            or not isinstance(options, list)
-        ):
-            raise ToolError("Shopify Ajax product detail has an invalid product shape")
-        items = [
-            _ajax_product_item(
-                detection, payload, variant, options, images, currency, product_url
-            )
-            for variant in variants
-        ]
-        return search_result(ShopifySearch(), handle, items)
+        return _product_detail(http, detection, PRODUCT_BY_HANDLE_QUERY, {"handle": unquote(match.group(1))})
 
 
-def _ajax_product_item(
-    detection: DetectedStore,
-    product: dict[str, Any],
-    variant: object,
-    options: list[Any],
-    images: list[Any],
-    currency: str,
-    product_url: str,
+def _product_detail(
+    http: Session, detection: DetectedStore, query: str, variables: dict[str, str]
 ) -> dict[str, Any]:
-    if not isinstance(variant, dict):
-        raise ToolError("Shopify Ajax variant must be an object")
-    variant_id, price = variant.get("id"), variant.get("price")
-    if type(variant_id) is not int or type(price) is not int:
-        raise ToolError("Shopify Ajax variant requires integer id and price")
-    selected_options = []
-    for index, option in enumerate(options, 1):
-        if not isinstance(option, dict) or not isinstance(option.get("name"), str):
-            raise ToolError("Shopify Ajax product option must contain a name")
-        value = variant.get(f"option{index}")
-        if not isinstance(value, str):
-            raise ToolError("Shopify Ajax variant omitted an option value")
-        selected_options.append({"name": option["name"], "value": value})
-    image_urls = [value for value in images if isinstance(value, str)]
-    item = {
-        "name": product["title"],
-        "description": product.get("description", ""),
-        "image_urls": image_urls,
-        "options": selected_options,
-        "variant": variant.get("title"),
-        "sku": variant.get("sku"),
-        "available": variant.get("available"),
-        "price": minor_money(str(price), currency, 2),
-        "product_url": product_url,
-        "item_ref": item_ref(
-            "shopify", {"variant_id": f"gid://shopify/ProductVariant/{variant_id}"}
-        ),
-    }
-    compare_at = variant.get("compare_at_price")
-    if type(compare_at) is int:
-        item["compare_at_price"] = minor_money(str(compare_at), currency, 2)
-    return item
+    response = _graphql(http, detection, query, variables)
+    terminal = _terminal_response("product", response)
+    if terminal is not None:
+        return terminal
+    data = _graphql_data(json_object(response, "Shopify product detail"), "Shopify product detail")
+    holder = data["node"] if "node" in data else data
+    product = holder.get("product") if isinstance(holder, dict) else None
+    variants = product.get("variants") if isinstance(product, dict) else None
+    nodes = variants.get("nodes") if isinstance(variants, dict) else None
+    if not isinstance(product, dict) or not isinstance(nodes, list):
+        raise ToolError("Shopify ref or URL does not resolve to a live product")
+    return search_result(
+        ShopifySearch(),
+        next(iter(variables.values())),
+        [_product_item(detection, product, value) for value in nodes],
+    )
 
 
 def _graphql(

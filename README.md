@@ -120,6 +120,6 @@ The MCP `search` description lists the marketplaces that lack credentials so age
 
 ## Web Bot Auth
 
-Shopify product URLs resolve through the public Ajax product endpoint; durable variant refs resolve through Storefront GraphQL. Unsigned Shopify HTTP is the default. `settings.web_bot_auth` opts into Ed25519 HTTP Message Signatures. The signer validates the key type and JWK thumbprint, creates fresh nonce and expiry material for every request, refuses pre-signed requests, and signs redirects only after the Shopify adapter verifies the HTTPS authority and API path. A configured but missing or unreadable key is an `api_error`; the tool never falls back to unsigned traffic.
+Unsigned Shopify HTTP is the default. `settings.web_bot_auth` opts into Ed25519 HTTP Message Signatures. The signer validates the key type and JWK thumbprint, creates fresh nonce and expiry material for every request, refuses pre-signed requests, and signs redirects only after the Shopify adapter verifies the HTTPS authority and API path. A configured but missing or unreadable key is an `api_error`; the tool never falls back to unsigned traffic.
 
 Host your public key directory with the included [Cloudflare Worker](key-directory/README.md).

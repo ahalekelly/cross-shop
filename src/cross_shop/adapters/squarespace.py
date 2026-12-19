@@ -68,8 +68,8 @@ class Squarespace:
     platform = PLATFORM
 
     def search(self, http: Session, detection: DetectedStore, query: str, limit: int, destination: dict[str, str]) -> dict[str, Any]:
-        del destination
-        return _search(http, detection, query, limit)
+        del limit, destination
+        return _search(http, detection, query)
 
     def product(self, http: Session, detection: DetectedStore, item: dict[str, Any], destination: dict[str, str]) -> dict[str, Any]:
         del destination
@@ -107,7 +107,7 @@ class Squarespace:
         return _quote(http, detection, lines, destination)
 
 
-def _search(http: Session, detection: DetectedStore, query: str, limit: int) -> dict[str, object]:
+def _search(http: Session, detection: DetectedStore, query: str) -> dict[str, object]:
     if urlsplit(detection.entry_url).path not in {"", "/"}:
         response = http.get(http.squarespace_entry_json(detection.entry_url))
         terminal = _terminal(
@@ -123,7 +123,7 @@ def _search(http: Session, detection: DetectedStore, query: str, limit: int) -> 
             json_object(response, "Squarespace commerce page"), query, detection.origin
         )
         return search_result(
-            SquarespaceSearch(discovery="explicit_entry_url"), query, items[:limit]
+            SquarespaceSearch(discovery="explicit_entry_url"), query, items
         )
 
     response = http.get(http.squarespace_search(detection.origin, query))
@@ -173,7 +173,7 @@ def _search(http: Session, detection: DetectedStore, query: str, limit: int) -> 
                 identities.add(identity)
                 items.append(item)
     return search_result(
-        SquarespaceSearch(discovery="storefront_search"), query, items[:limit]
+        SquarespaceSearch(discovery="storefront_search"), query, items
     )
 
 

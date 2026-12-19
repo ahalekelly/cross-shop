@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import time
 from pathlib import Path
 
@@ -88,43 +89,27 @@ def test_bigcommerce_ref_rejects_a_page_for_another_product() -> None:
     assert "identity" in result["reason"]
 
 
-def test_shopify_url_product_uses_live_ajax_product_endpoint(tmp_path: Path) -> None:
+def test_shopify_url_product_drops_the_query_and_looks_up_the_handle(tmp_path: Path) -> None:
     data = registered_data(tmp_path)
     requests: list[httpx.Request] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
         requests.append(request)
-        if request.url.path == "/products/valve.js":
-            return httpx.Response(
-                200,
-                json={
-                    "id": 10,
-                    "title": "Valve",
-                    "handle": "valve",
-                    "description": "Live detail",
-                    "images": ["https://cdn.test/valve.jpg"],
-                    "options": [{"name": "Size", "position": 1}],
-                    "variants": [
-                        {
-                            "id": 11,
-                            "title": "Small",
-                            "option1": "Small",
-                            "available": True,
-                            "price": 1250,
-                        }
-                    ],
-                },
-                request=request,
-            )
-        if request.url.path == "/cart.js":
-            return httpx.Response(200, json={"currency": "USD"}, request=request)
-        raise AssertionError(request.url)
+        variant = {
+            "id": "gid://shopify/ProductVariant/11",
+            "title": "Small",
+            "availableForSale": True,
+            "selectedOptions": [{"name": "Size", "value": "Small"}],
+            "price": {"amount": "12.50", "currencyCode": "USD"},
+        }
+        product = {"title": "Valve", "handle": "valve", "description": "Live detail", "variants": {"nodes": [variant]}}
+        return httpx.Response(200, json={"data": {"product": product}}, request=request)
 
     result = CrossShop(data, lambda origin: httpx.MockTransport(handler)).product(
         ["https://one.test/products/valve?variant=11&utm_source=shopify#reviews"]
     )
 
-    assert [request.method for request in requests] == ["GET", "GET"]
+    assert [json.loads(request.content)["variables"] for request in requests] == [{"handle": "valve"}]
     assert result["products"][0]["title"] == "Valve"
     assert result["products"][0]["currency"] == "USD"
     assert result["products"][0]["variants"][0]["ref"]["variant_id"].endswith("/11")
