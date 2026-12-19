@@ -41,7 +41,7 @@ class Destination(TypedDict):
 
 @mcp.tool(
     description=(
-        "Search 1–100 entries. store is any storefront's domain, or a marketplace: "
+        "Search 1–100 entries, returning up to limit products for each. store is any storefront's domain, or a marketplace: "
         f"{', '.join(service.searchable)}. shop.app covers every Shopify store; zoro.com returns Zoro's eBay listings at eBay prices. "
         "shopping.google.com covers most US stores, including Zoro, Grainger and Home Depot, which block other tools. listing.seller names each result's store, and product on a result returns every store's price, shipping and direct link. A store's name in the query is only a hint: a store missing from the results may still sell the item. "
         "In Google Shopping queries, put the brand or product type beside a part number (Taco 007-F5 pump, not 007-F5): a part number alone returns mostly unrelated products. "
@@ -86,7 +86,8 @@ def product(
     description=(
         "Quote shipping from 1–20 stores with 1–20 lines each. item is a URL, ref, or "
         "r<run>.<s>.<i>[.<v>] handle; use .<v> for multi-variant products. destination "
-        "defaults to the saved address; country is a two-letter code, region a state."
+        "defaults to the saved address; country is a two-letter code, region a state. "
+        "subtotal is what the cart charges, which can be below list_price when the store discounts in the cart."
     )
 )
 def quote(

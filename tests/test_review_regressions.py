@@ -121,7 +121,7 @@ def test_shopify_url_product_uses_live_ajax_product_endpoint(tmp_path: Path) -> 
         raise AssertionError(request.url)
 
     result = CrossShop(data, lambda origin: httpx.MockTransport(handler)).product(
-        ["https://one.test/products/valve"]
+        ["https://one.test/products/valve?variant=11&utm_source=shopify#reviews"]
     )
 
     assert [request.method for request in requests] == ["GET", "GET"]
@@ -161,7 +161,7 @@ def test_product_and_direct_quote_include_live_identity_currency_and_debug(
     assert quote["detection"]["platform"] == "shopify"
     assert quote["evidence"]
     assert quote["lines"] == [
-        {"title": "Live valve", "unit_price": 12.5, "quantity": 2, "line_total": 25.0}
+        {"title": "Live valve", "list_price": 12.5, "quantity": 2}
     ]
 
 

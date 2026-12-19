@@ -53,14 +53,14 @@ Pi can read the same config through [pi-mcp-adapter](https://www.npmjs.com/packa
 
 ## Commands
 
-- `search <entries-json> [--limit 20] [--description-chars 300] [--redetect] [--debug]` accepts 1–100 `{store,query}` entries; `store` is a storefront domain or HTTPS URL. Repeated stores share one session and detection, and products are deduplicated.
+- `search <entries-json> [--limit 20] [--description-chars 300] [--redetect] [--debug]` accepts 1–100 `{store,query}` entries; `store` is a storefront domain or HTTPS URL. `--limit` caps the products per entry. Repeated stores share one session and detection, and products are deduplicated.
 - `product <items-json> [--description-chars 2000] [--redetect] [--debug]` accepts 1–100 product URLs, run handles, or ref objects.
-- `quote <quotes-json> [--destination <json>] [--redetect] [--debug]` accepts 1–20 stores with 1–20 lines each. One cart contains every line for a store entry.
+- `quote <quotes-json> [--destination <json>] [--redetect] [--debug]` accepts 1–20 stores with 1–20 lines each. One cart contains every line for a store entry. `subtotal` is what the cart charges for them, which can be below their `list_price` when the store discounts in the cart.
 - `images <item-handle> [N|START:END]` downloads at most ten cached product images and prints absolute paths.
 - `config set-destination <json>`, `config show`, and `config import-vendors <path>` manage persistent configuration. `config show` reports configured credential blocks without printing secrets or private-key paths.
 - `mcp` runs the stdio MCP server.
 
-Search and product write monotonic run IDs. `r7.2.5` means item 5 from store 2 in run 7; `r7.2.5.3` means its third variant. Handles expire after seven days. Product detail emits strict, self-contained durable refs such as `{"platform":"shopify","store":"https://example.com","variant_id":"gid://shopify/ProductVariant/123"}`. Product URLs with query strings or fragments are rejected because those components can carry identity; Amazon, Walmart, and Etsy product URLs are normalized to their item ID, so tracking queries on them are dropped.
+Search and product write monotonic run IDs. `r7.2.5` means item 5 from store 2 in run 7; `r7.2.5.3` means its third variant. Handles expire after seven days. Product detail emits strict, self-contained durable refs such as `{"platform":"shopify","store":"https://example.com","variant_id":"gid://shopify/ProductVariant/123"}`. Query strings and fragments on product URLs are dropped, so a `?variant=` link returns every variant; quote the one you want by its handle or ref.
 
 Store workers run concurrently, up to five at a time. Operations for one store remain sequential in one isolated cookie jar. An unexpected adapter exception becomes an `api_error` for that store without aborting other workers. Exit status is 1 when any entry has `status:api_error`.
 

@@ -115,6 +115,30 @@ def test_search_batches_queries_collapses_variants_and_is_token_lean(data: DataS
     assert "evidence" not in encoded
 
 
+def test_search_limit_applies_to_each_query(data: DataStore) -> None:
+    class ManyProducts(FakeAdapter):
+        def search(self, session, detection, query, limit, destination):
+            del session, detection, limit, destination
+            return {
+                "kind": "search",
+                "platform": "shopify",
+                "items": [
+                    {
+                        "name": f"{query} {number}",
+                        "product_url": f"https://one.test/products/{query}-{number}",
+                        "item_ref": item_ref("shopify", {"variant_id": f"gid://shopify/ProductVariant/{query}{number}"}),
+                    }
+                    for number in range(3)
+                ],
+            }
+
+    result = tool(data, ManyProducts()).search(
+        [{"store": "https://one.test", "query": query} for query in ("valve", "gasket")], limit=2
+    )
+
+    assert [item["title"] for item in result["stores"][0]["items"]] == ["valve 0", "valve 1", "gasket 0", "gasket 1"]
+
+
 @pytest.mark.parametrize("host", MARKETPLACES)
 def test_marketplace_matches_with_and_without_subdomain(data: DataStore, host: str) -> None:
     stores = [host, f"www.{host}", f"https://us.{host}/"]

@@ -350,11 +350,15 @@ class CrossShop:
                 raw = adapter.search(session, detection, job["query"], limit, self.data.destination())
                 if raw.get("status") == "api_error":
                     return {**base, **raw, **({"evidence": session.evidence} if debug else {})}
+                found: set[str] = set()
                 for item in adapter_items(raw):
                     normalized = normalize_variant(item, detection.platform, detection.origin)
                     identity = normalized["url"] or canonical_ref(normalized["ref"])
                     if "merchant_stores" in normalized:
                         identity += f"\0{normalized.get('currency', '')}"
+                    if identity not in found and len(found) == limit:
+                        continue
+                    found.add(identity)
                     product = products.get(identity)
                     if product is None:
                         product = _new_product(normalized)
@@ -363,7 +367,7 @@ class CrossShop:
                         _append_variant(product, normalized)
                     if len(jobs) > 1 and job["query"] not in product["queries"]:
                         product["queries"].append(job["query"])
-            values = list(products.values())[:limit]
+            values = list(products.values())
             self._remember_merchants(values)
             multi_merchant = any("merchant_stores" in value for value in values)
             currencies = {variant["currency"] for value in values for variant in value["variants"] if variant.get("currency")}
@@ -595,7 +599,7 @@ class CrossShop:
             marketplace = marketplace_item_url(urlsplit(value).hostname, value)
             if marketplace is not None:
                 return {"store": url_origin(marketplace), "url": marketplace}
-            url = canonical_url(value)
+            url = canonical_url(re.split(r"[?#]", value, maxsplit=1)[0])
             return {"store": url_origin(url), "url": url}
         if isinstance(value, str) and HANDLE.fullmatch(value):
             cached = self.data.resolve_handle(value)
@@ -743,8 +747,8 @@ def _quote_output(raw: dict[str, Any], lines: list[dict[str, Any]]) -> dict[str,
         cached = line.get("cached")
         selected = cached.get("selected_variant") if isinstance(cached, dict) else None
         title = cached.get("title") if isinstance(cached, dict) else None
-        unit = selected.get("price") if isinstance(selected, dict) else _product_price(cached) if isinstance(cached, dict) else None
-        output_lines.append(_omit({"title": title, "unit_price": unit, "quantity": line["quantity"], "line_total": unit * line["quantity"] if isinstance(unit, (int, float)) else None}))
+        price = selected.get("price") if isinstance(selected, dict) else _product_price(cached) if isinstance(cached, dict) else None
+        output_lines.append(_omit({"title": title, "list_price": price, "quantity": line["quantity"]}))
     rates = raw.get("rates")
     options = rates if isinstance(rates, list) and rates else raw.get("shipping_options", [])
     return _omit({"currency": currency, "lines": output_lines, "subtotal": money_amount(subtotal) if isinstance(subtotal, dict) else subtotal, "shipping_options": options})
