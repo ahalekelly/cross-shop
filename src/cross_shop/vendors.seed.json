@@ -579,7 +579,7 @@
     "platform": "shopify"
   },
   "https://sparkfun.com": {
-    "api_origin": "https://sparkfun.com",
+    "api_origin": "https://www.sparkfun.com",
     "detected_at": "2026-07-31",
     "evidence": [
       "learned_cache"
